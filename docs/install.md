@@ -5,7 +5,7 @@ title: Install
 There is no release yet.
 
 ## Planned requirements
-- macOS (minimum version to be decided)
+- macOS 15 or later
 - [ExifTool](https://exiftool.org) 13.50 or later
 - Lightroom Classic, only for the plug-in
 
