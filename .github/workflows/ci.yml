@@ -27,6 +27,21 @@ jobs:
         with:
           persist-credentials: false
       - run: swift --version
+      # The checksum is the one published at https://exiftool.org/checksums.txt.
+      - name: Install ExifTool
+        env:
+          EXIFTOOL_VERSION: "13.72"
+          EXIFTOOL_SHA256: e498d841c8c8ab84829c9fc25b8efb184d8c55380330d400d4f76d5885198a3c
+        run: |
+          archive="Image-ExifTool-$EXIFTOOL_VERSION.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            --output "$archive" \
+            "https://sourceforge.net/projects/exiftool/files/$archive/download"
+          echo "$EXIFTOOL_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive"
+          script="$RUNNER_TEMP/Image-ExifTool-$EXIFTOOL_VERSION/exiftool"
+          echo "LIGHTPROOF_TEST_EXIFTOOL=$script" >> "$GITHUB_ENV"
       - run: swift build
       - run: swift test
 

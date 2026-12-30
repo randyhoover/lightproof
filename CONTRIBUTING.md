@@ -23,6 +23,9 @@ swift test
 swift run lightproof --help
 ```
 
+Tests that run ExifTool use `/usr/local/bin/exiftool`, or the script named in
+`LIGHTPROOF_TEST_EXIFTOOL`, and are skipped if there is neither.
+
 New behavior needs tests, using made-up files only.
 
 ## Safety rules
