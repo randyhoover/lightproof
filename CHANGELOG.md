@@ -8,6 +8,7 @@ There are no releases yet.
 ### Added
 - Project plan, documentation, license and security policy
 - Contributing guide, code of conduct and authors list
+- Swift package with a core library, tests and a `lightproof` command that shows help and version
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`

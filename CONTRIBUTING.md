@@ -13,9 +13,17 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 GitHub only closes linked issues automatically on merges to `main`, so a maintainer closes them
 after merging to `develop`.
 
-## Testing
-There is no code yet. Build and test steps will be added with the first code. New behavior will
-need tests, using made-up files only.
+## Build and test
+You need macOS 15 or later and Xcode with Swift 6 or later. There are no third-party dependencies;
+ask in an issue before adding one.
+
+```sh
+swift build
+swift test
+swift run lightproof --help
+```
+
+New behavior needs tests, using made-up files only.
 
 ## Safety rules
 Changes must keep these true:
