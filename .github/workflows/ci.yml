@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest macOS we support, and a newer one.
-        os: [macos-15, macos-26]
+        # The oldest macOS we support on Intel, and a newer one on Apple silicon.
+        os: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
