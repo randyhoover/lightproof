@@ -1,0 +1,23 @@
+.DS_Store
+.build/
+DerivedData/
+# personal presets and paths
+local/
+*.local.*
+# signing material
+*.p12
+*.cer
+*.p8
+*.mobileprovision
+.env
+# real photos never belong here
+*.arw
+*.ARW
+*.dng
+*.DNG
+*.jpg
+*.JPG
+*.tif
+*.TIF
+*.lrcat
+!docs/images/**
