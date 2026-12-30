@@ -3,7 +3,10 @@
 ## Decisions
 - Swift: core engine, CLI, SwiftUI app on top, small Lightroom Classic (Lua) plug-in.
 - macOS 15 or later.
-- ExifTool does the metadata work.
+- ExifTool does the metadata work. Releases bundle a pinned, checksum-verified copy, with its license
+  notice, inside the app; the CLI ships in the app and uses the same copy. Lightproof looks only for
+  that copy, then /usr/local/bin/exiftool (official installer, for development and the MVP).
+  It never downloads or installs anything.
 - GPL-3.0-or-later with an attribution term (see NOTICE.md).
 - Docs: Markdown in /docs, GitHub Pages built-in Jekyll, deployed from main.
 - Build and test on a Mac and on GitHub Actions macOS runners.
