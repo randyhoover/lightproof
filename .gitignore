@@ -38,6 +38,10 @@ xcuserdata/
 !docs/images/**/*.[jJ][pP][gG]
 !docs/images/**/*.[jJ][pP][eE][gG]
 
+# ExifTool backup and temp files keep the original metadata
+*_original
+*_exiftool_tmp
+
 # personal presets and paths (last, so nothing above re-includes them)
 local/
 *.local.*
