@@ -2,7 +2,8 @@
 
 Open source macOS tools for sorting photos, tagging film scans and organizing Lightroom Classic.
 
-> **Status: in development.** There is nothing to download or build yet.
+> **Status: in development.** There is nothing to download yet, and the command line tool only shows
+> its help and version.
 
 ## Planned
 First release goal ([MVP milestone](https://github.com/randyhoover/lightproof/milestone/1)), as a command line tool and a Mac app:
@@ -21,6 +22,15 @@ no network access. Details: [docs/safety.md](docs/safety.md). No tool replaces a
 - macOS 15 or later
 - [ExifTool](https://exiftool.org) 13.50 or later
 - Lightroom Classic, only for the planned plug-in
+
+## Build from source
+With macOS 15 or later and Xcode (Swift 6 or later):
+
+```sh
+swift build
+swift test
+swift run lightproof --help
+```
 
 ## Documentation
 <https://randyhoover.github.io/lightproof/>
