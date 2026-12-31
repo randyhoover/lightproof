@@ -2,8 +2,8 @@
 
 Open source macOS tools for sorting photos, tagging film scans and organizing Lightroom Classic.
 
-> **Status: in development.** There is nothing to download yet, and the command line tool only shows
-> its help and version.
+> **Status: in development.** There is nothing to download yet, and the command line tool can only
+> preview an import.
 
 ## Planned
 First release goal ([MVP milestone](https://github.com/randyhoover/lightproof/milestone/1)), as a command line tool and a Mac app:
@@ -30,6 +30,7 @@ With macOS 15 or later and Xcode (Swift 6 or later):
 swift build
 swift test
 swift run lightproof --help
+swift run lightproof plan <source> <destination> --event "Event name"
 ```
 
 ## Documentation

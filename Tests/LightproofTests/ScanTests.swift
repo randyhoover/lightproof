@@ -8,7 +8,7 @@ import Testing
 @testable import LightproofCore
 
 /// A temporary source folder holding made-up files, removed afterwards.
-private final class Source {
+final class Source {
     let url: URL
     let path: String
 
@@ -51,7 +51,7 @@ private final class Source {
 }
 
 /// A made-up one-pixel picture.
-private func picture(_ type: String) throws -> Data {
+func picture(_ type: String) throws -> Data {
     let context = try #require(
         CGContext(
             data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
@@ -158,7 +158,7 @@ private func picture(_ type: String) throws -> Data {
 }
 
 /// A real ExifTool: the one CI downloads, or the installed one.
-private let script =
+let script =
     ProcessInfo.processInfo.environment["LIGHTPROOF_TEST_EXIFTOOL"] ?? ExifTool.installedPath
 
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: script)))
