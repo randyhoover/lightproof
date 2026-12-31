@@ -9,6 +9,7 @@ There are no releases yet.
 - Project plan, documentation, license and security policy
 - Contributing guide, code of conduct and authors list
 - Swift package with a core library, tests and a `lightproof` command that shows help and version
+- Safe ExifTool runner: fixed locations, ownership checks, version 13.50 or later
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`
