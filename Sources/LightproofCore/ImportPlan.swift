@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import CryptoKit
+import Darwin
+import Foundation
+
+public enum PlanError: Error, Equatable, CustomStringConvertible {
+    case badDestination(path: String)
+    case destinationInSource(path: String)
+
+    public var description: String {
+        switch self {
+        case .badDestination(let path):
+            "\(path.debugDescription) is not an existing folder. Symlinks are not followed."
+        case .destinationInSource(let path):
+            "\(path.debugDescription) is inside the source folder, which must stay as it is."
+        }
+    }
+}
+
+/// What an import would do. Making a plan only reads.
+public struct ImportPlan: Equatable, Sendable {
+    public struct Copy: Equatable, Sendable {
+        public let source: String
+        public let destination: String
+        /// True if a number was added because the name was taken.
+        public let isRenamed: Bool
+        /// True if ExifTool could not read the source, which may then be damaged.
+        public let isUnreadable: Bool
+    }
+
+    /// A file that need not be copied, because an identical one is or will be at `existing`.
+    public struct Duplicate: Equatable, Sendable {
+        public let source: String
+        public let existing: String
+    }
+
+    public struct LeftOut: Equatable, Sendable {
+        public enum Reason: Equatable, Sendable {
+            case noDate, unreadable, nameTooLong, noFreeName
+            /// Something that is not a plain folder is where a folder is needed.
+            case blocked(path: String)
+        }
+
+        public let source: String
+        public let reason: Reason
+    }
+
+    public internal(set) var newFolders: [String] = []
+    public internal(set) var copies: [Copy] = []
+    public internal(set) var duplicates: [Duplicate] = []
+    public internal(set) var leftOut: [LeftOut] = []
+    /// What the scan did not look at.
+    public let skipped: [SkippedItem]
+
+    /// Scans `source` and plans its import into `destination`. Both are absolute paths.
+    public static func make(
+        source: String, destination: String, layout: Layout, date: DateTag = .original,
+        using tool: ExifTool
+    ) throws -> ImportPlan {
+        let destination = trimmed(destination)
+        // Before the scan, which can take a while.
+        try check(source: trimmed(source), destination: destination)
+        let scan = try Scan.folder(URL(filePath: source), using: tool, date: date)
+        return Planner(destination: destination, layout: layout).plan(scan)
+    }
+
+    /// The destination must be a real folder, and not the source or anything inside it.
+    static func check(source: String, destination: String) throws(PlanError) {
+        var status = stat()
+        guard destination.hasPrefix("/"), lstat(destination, &status) == 0,
+            status.st_mode & S_IFMT == S_IFDIR, let real = realpath(destination, nil)
+        else { throw .badDestination(path: destination) }
+        defer { free(real) }
+
+        var sourceStatus = stat()
+        // The scan reports a source that is missing.
+        guard lstat(source, &sourceStatus) == 0 else { return }
+
+        // Compared by identity, since one folder can be spelled in several ways.
+        var folder = String(cString: real)
+        while true {
+            if stat(folder, &status) == 0, status.st_dev == sourceStatus.st_dev,
+                status.st_ino == sourceStatus.st_ino
+            {
+                throw .destinationInSource(path: destination)
+            }
+            if folder == "/" { return }
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+    }
+
+    /// Without trailing slashes, which would make the system follow a symlink.
+    private static func trimmed(_ path: String) -> String {
+        var path = path
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+}
+
+/// Chooses a folder and a free name for every group.
+struct Planner {
+    /// How many numbers to try before giving up on a name.
+    private static let attempts = 1000
+
+    let destination: String
+    let layout: Layout
+
+    /// Something in a destination folder, there now or planned.
+    private struct Entry {
+        /// Where its contents can be read now.
+        let contents: String
+        /// Where it will be.
+        let path: String
+    }
+
+    /// A destination folder's entries by folded name, and the base names in use.
+    private struct Folder {
+        var entries: [String: Entry] = [:]
+        var stems: Set<String> = []
+
+        mutating func add(_ name: String, _ entry: Entry) {
+            entries[fold(name)] = entry
+            stems.insert(fold(stem(of: name)))
+        }
+    }
+
+    private var folders: [String: Folder] = [:]
+    private var checksums: [String: SHA256.Digest?] = [:]
+
+    init(destination: String, layout: Layout) {
+        self.destination = destination
+        self.layout = layout
+    }
+
+    func plan(_ scan: Scan) -> ImportPlan {
+        var planner = self
+        var plan = ImportPlan(skipped: scan.skipped)
+        for group in scan.groups {
+            planner.add(group, to: &plan)
+        }
+        return plan
+    }
+
+    private mutating func add(_ group: FileGroup, to plan: inout ImportPlan) {
+        func leaveOut(_ reason: ImportPlan.LeftOut.Reason) {
+            plan.leftOut += group.files.map { .init(source: $0.path, reason: reason) }
+        }
+
+        guard let date = group.captureDate else { return leaveOut(.noDate) }
+
+        // Each folder below the destination must be a plain folder or not there yet.
+        var path = destination
+        var missing: [String] = []
+        for name in layout.folders(for: date) {
+            path += (path == "/" ? "" : "/") + name
+            var status = stat()
+            if lstat(path, &status) == 0 {
+                guard status.st_mode & S_IFMT == S_IFDIR else { return leaveOut(.blocked(path: path)) }
+            } else if errno == ENOENT {
+                missing.append(path)
+            } else {
+                return leaveOut(.blocked(path: path))
+            }
+        }
+
+        let key = fold(path)
+        guard var folder = folders[key] ?? contents(of: path, isMissing: !missing.isEmpty) else {
+            return leaveOut(.blocked(path: path))
+        }
+
+        // The whole group gets the same number, so that it stays together.
+        let names = group.files.map { ($0.path as NSString).lastPathComponent }
+        let base = names.map { ($0 as NSString).deletingPathExtension }
+            .min { $0.count < $1.count } ?? ""
+
+        search: for number in 0..<Self.attempts {
+            var next = folder
+            var copies: [ImportPlan.Copy] = []
+            var duplicates: [ImportPlan.Duplicate] = []
+            let suffix = number == 0 ? "" : "-\(number)"
+
+            for (file, name) in zip(group.files, names) {
+                let newName = base + suffix + String(name.dropFirst(base.count))
+                guard newName.utf8.count <= Layout.longestName else {
+                    return leaveOut(.nameTooLong)
+                }
+                if let entry = next.entries[fold(newName)] {
+                    guard let checksum = checksum(of: file.path) else {
+                        return leaveOut(.unreadable)
+                    }
+                    guard checksum == self.checksum(of: entry.contents) else { continue search }
+                    duplicates.append(.init(source: file.path, existing: entry.path))
+                } else {
+                    let target = path + "/" + newName
+                    next.add(newName, Entry(contents: file.path, path: target))
+                    copies.append(
+                        .init(
+                            source: file.path, destination: target, isRenamed: number > 0,
+                            isUnreadable: file.isUnreadable))
+                }
+            }
+
+            // Without an identical file, a base name in use belongs to some other picture, whose
+            // sidecar would be taken for this one's, or the other way round.
+            if duplicates.isEmpty && folder.stems.contains(fold(base + suffix)) { continue }
+
+            folder = next
+            folders[key] = folder
+            if !copies.isEmpty {
+                plan.newFolders += missing.filter { !plan.newFolders.contains($0) }
+            }
+            plan.copies += copies
+            plan.duplicates += duplicates
+            return
+        }
+        leaveOut(.noFreeName)
+    }
+
+    /// What is in a destination folder now. Nil if it cannot be listed.
+    private func contents(of path: String, isMissing: Bool) -> Folder? {
+        var folder = Folder()
+        if isMissing { return folder }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else {
+            return nil
+        }
+        for name in names {
+            folder.add(name, Entry(contents: path + "/" + name, path: path + "/" + name))
+        }
+        return folder
+    }
+
+    private mutating func checksum(of path: String) -> SHA256.Digest? {
+        if let known = checksums[path] { return known }
+        let checksum = Checksum.sha256(of: path)
+        checksums[path] = checksum
+        return checksum
+    }
+}
+
+/// macOS volumes usually ignore case in names, so names that differ only by case collide.
+private func fold(_ name: String) -> String {
+    name.lowercased()
+}
+
+/// The base name that ties a file to its sidecar: `IMG.CR3.xmp` and `IMG.CR3` are both `IMG`.
+private func stem(of name: String) -> String {
+    var stem = (name as NSString).deletingPathExtension
+    if ScannedFile.Kind(fileExtension: (name as NSString).pathExtension) == .sidecar,
+        let inner = ScannedFile.Kind(fileExtension: (stem as NSString).pathExtension),
+        inner != .sidecar
+    {
+        stem = (stem as NSString).deletingPathExtension
+    }
+    return stem
+}

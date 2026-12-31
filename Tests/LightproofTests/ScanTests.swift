@@ -8,7 +8,7 @@ import Testing
 @testable import LightproofCore
 
 /// A temporary source folder holding made-up files, removed afterwards.
-private final class Source {
+final class Source {
     let url: URL
     let path: String
 
@@ -51,7 +51,7 @@ private final class Source {
 }
 
 /// A made-up one-pixel picture.
-private func picture(_ type: String) throws -> Data {
+func picture(_ type: String) throws -> Data {
     let context = try #require(
         CGContext(
             data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0,
@@ -158,7 +158,7 @@ private func picture(_ type: String) throws -> Data {
 }
 
 /// A real ExifTool: the one CI downloads, or the installed one.
-private let script =
+let script =
     ProcessInfo.processInfo.environment["LIGHTPROOF_TEST_EXIFTOOL"] ?? ExifTool.installedPath
 
 @Suite(.enabled(if: FileManager.default.fileExists(atPath: script)))
@@ -207,6 +207,22 @@ struct ScanMetadataTests {
         #expect(
             scan.groups.flatMap(\.files).filter(\.isUnreadable).map(\.path)
                 == [source.path + "/damaged.jpg"])
+    }
+
+    @Test func readsTheCreateDateOnlyWhenAsked() throws {
+        let source = try Source()
+        try source.add("both.jpg", picture("public.jpeg"))
+        try source.add("original.jpg", picture("public.jpeg"))
+        try tag(
+            source, "both.jpg",
+            ["-EXIF:DateTimeOriginal=2001:01:01 10:00:00", "-EXIF:CreateDate=2024:05:06 07:08:09"])
+        try tag(source, "original.jpg", ["-EXIF:DateTimeOriginal=2001:01:01 10:00:00"])
+
+        let usual = try Scan.folder(source.url, using: tool)
+        let created = try Scan.folder(source.url, using: tool, date: .created)
+
+        #expect(usual.groups.map(\.captureDate?.year) == [2001, 2001])
+        #expect(created.groups.map(\.captureDate?.year) == [2024, nil])
     }
 
     @Test func usesTheSidecarOnlyWhenThePictureHasNoDate() throws {

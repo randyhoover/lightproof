@@ -11,6 +11,8 @@ There are no releases yet.
 - Swift package with a core library, tests and a `lightproof` command that shows help and version
 - Safe ExifTool runner: fixed locations, ownership checks, version 13.50 or later
 - Source scan that groups RAW, JPEG and XMP files and reads capture date and camera
+- `lightproof plan` previews an import into dated folders without writing anything
+- `--use-create-date` files film scans by CreateDate
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`
