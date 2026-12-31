@@ -58,6 +58,8 @@ public struct FileGroup: Equatable, Sendable {
 
     public var captureDate: CaptureDate? { files.lazy.compactMap(\.captureDate).first }
     public var camera: String? { files.lazy.compactMap(\.camera).first }
+    /// False for a sidecar on its own.
+    var hasPicture: Bool { files.contains { $0.kind != .sidecar } }
 }
 
 /// Something in the source folder that the scan left out.

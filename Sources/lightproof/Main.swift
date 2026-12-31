@@ -27,11 +27,15 @@ struct Main {
 
     private static func run(_ request: Command.Request, apply: Bool) {
         do {
-            let layout = try Layout(template: request.layout, event: request.event)
+            let roll = try request.roll.map { try RollSheet.read(absolute($0)) }
+            let template =
+                request.layout
+                ?? (roll == nil ? Layout.defaultTemplate : Layout.defaultFilmTemplate)
+            let layout = try Layout(template: template, event: request.event, roll: roll)
             let plan = try ImportPlan.make(
                 source: absolute(request.source), destination: absolute(request.destination),
                 layout: layout, date: request.date, moveSources: request.moveSources,
-                using: ExifTool.locate())
+                roll: roll, using: ExifTool.locate())
             for line in Report.lines(plan) { print(line) }
             if apply { try confirmAndApply(plan) }
         } catch {

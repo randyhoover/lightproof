@@ -17,22 +17,30 @@ public enum LayoutError: Error, Equatable, CustomStringConvertible {
 /// The folders to file pictures into, below the destination.
 ///
 /// A template is folder names separated by `/`, with `{year}`, `{month}`, `{day}`, `{date}` and
-/// `{event}` filled in. Neither it nor the event name can lead outside the destination.
+/// `{event}` filled in, and with a roll sheet `{stock}` and `{camera}`.
+/// Neither it nor any value can lead outside the destination.
 public struct Layout: Equatable, Sendable {
     public static let defaultTemplate = "{year}/{date}_{event}"
+
+    public static let defaultFilmTemplate = "Film/{year}/{date}_{stock}_{camera}"
 
     /// The longest file or folder name macOS accepts, in bytes.
     static let longestName = 255
 
     private let components: [String]
     private let event: String
+    private let stock: String
+    private let camera: String
 
-    public init(template: String = defaultTemplate, event: String? = nil) throws(LayoutError) {
+    public init(
+        template: String = defaultTemplate, event: String? = nil, roll: RollSheet? = nil
+    ) throws(LayoutError) {
         components = template.split(separator: "/", omittingEmptySubsequences: false).map(
             String.init)
 
         for component in components {
-            let literal = component.replacing(/\{(year|month|day|date|event)\}/, with: "")
+            let literal = component.replacing(
+                /\{(year|month|day|date|event|stock|camera)\}/, with: "")
             if component.isEmpty {
                 throw .badTemplate(reason: "it has an empty folder name")
             }
@@ -46,6 +54,15 @@ public struct Layout: Equatable, Sendable {
                 throw .badTemplate(reason: reason)
             }
         }
+
+        if roll == nil,
+            components.contains(where: { $0.contains("{stock}") || $0.contains("{camera}") })
+        {
+            throw .badTemplate(reason: "{stock} and {camera} need a roll sheet")
+        }
+        // The roll sheet has already refused what cannot be in a name.
+        stock = roll?.stock ?? ""
+        camera = roll?.camera ?? ""
 
         let usesEvent = components.contains { $0.contains("{event}") }
         if let event {
@@ -74,13 +91,13 @@ public struct Layout: Equatable, Sendable {
         let year = String(format: "%04d", date.year)
         let month = String(format: "%02d", date.month)
         let day = String(format: "%02d", date.day)
+        let values: [Substring: String] = [
+            "year": year, "month": month, "day": day, "date": "\(year)-\(month)-\(day)",
+            "event": event, "stock": stock, "camera": camera,
+        ]
+        // In one pass, so that braces in a value are left as they are.
         return components.map {
-            // The event goes last, so braces in it are left as they are.
-            $0.replacing("{year}", with: year)
-                .replacing("{month}", with: month)
-                .replacing("{day}", with: day)
-                .replacing("{date}", with: "\(year)-\(month)-\(day)")
-                .replacing("{event}", with: event)
+            $0.replacing(/\{(year|month|day|date|event|stock|camera)\}/) { values[$0.1] ?? "" }
         }
     }
 

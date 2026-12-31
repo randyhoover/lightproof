@@ -7,6 +7,7 @@ import Foundation
 public enum PlanError: Error, Equatable, CustomStringConvertible {
     case badDestination(path: String)
     case destinationInSource(path: String)
+    case tooManyFrames(count: Int)
 
     public var description: String {
         switch self {
@@ -14,6 +15,8 @@ public enum PlanError: Error, Equatable, CustomStringConvertible {
             "\(path.debugDescription) is not an existing folder. Symlinks are not followed."
         case .destinationInSource(let path):
             "\(path.debugDescription) is inside the source folder, which must stay as it is."
+        case .tooManyFrames(let count):
+            "The source has \(count) pictures, far more than one roll of film."
         }
     }
 }
@@ -27,6 +30,8 @@ public struct ImportPlan: Equatable, Sendable {
         public let isRenamed: Bool
         /// True if ExifTool could not read the source, which may then be damaged.
         public let isUnreadable: Bool
+        /// For a film scan, the capture date and time that keeps its frame in order.
+        public let taken: CaptureDate?
     }
 
     /// A file that need not be copied, because an identical one is or will be at `existing`.
@@ -66,6 +71,8 @@ public struct ImportPlan: Equatable, Sendable {
     /// The scanned folder and the folder imported into.
     public internal(set) var source = ""
     public let destination: String
+    /// Set for a film import.
+    public internal(set) var roll: RollSheet?
     /// Every source file as it was when the plan was made.
     var sources: [String: FileStamp] = [:]
     /// The existing folder that the sources' review folder is made in.
@@ -76,22 +83,27 @@ public struct ImportPlan: Equatable, Sendable {
     /// Scans `source` and plans its import into `destination`. Both are absolute paths.
     public static func make(
         source: String, destination: String, layout: Layout, date: DateTag = .original,
-        moveSources: Bool = false, using tool: ExifTool
+        moveSources: Bool = false, roll: RollSheet? = nil, using tool: ExifTool
     ) throws -> ImportPlan {
         let destination = trimmed(destination)
         // Before the scan, which can take a while.
         try check(source: trimmed(source), destination: destination)
         let scan = try Scan.folder(URL(filePath: source), using: tool, date: date)
+        let frames = scan.groups.count { $0.hasPicture }
+        if roll != nil && frames > Planner.mostFrames {
+            throw PlanError.tooManyFrames(count: frames)
+        }
         return make(
             scan: scan, source: trimmed(URL(filePath: source).path(percentEncoded: false)),
-            destination: destination, layout: layout, moveSources: moveSources)
+            destination: destination, layout: layout, moveSources: moveSources, roll: roll)
     }
 
     /// `source` must be spelled as it is at the start of the scanned paths.
     static func make(
-        scan: Scan, source: String, destination: String, layout: Layout, moveSources: Bool
+        scan: Scan, source: String, destination: String, layout: Layout, moveSources: Bool,
+        roll: RollSheet? = nil
     ) -> ImportPlan {
-        var plan = Planner(destination: destination, layout: layout).plan(scan)
+        var plan = Planner(destination: destination, layout: layout, roll: roll).plan(scan)
         plan.source = source
         for file in scan.groups.flatMap(\.files) { plan.sources[file.path] = file.stamp }
 
@@ -152,6 +164,10 @@ struct Planner {
 
     let destination: String
     let layout: Layout
+    let roll: RollSheet?
+
+    /// Frames are one second apart from noon, and must stay on the shoot date.
+    static let mostFrames = 12 * 60 * 60
 
     /// Something in a destination folder, there now or planned.
     private struct Entry {
@@ -177,26 +193,46 @@ struct Planner {
     private var folders: [String: Folder] = [:]
     private var checksums: [String: SHA256.Digest?] = [:]
 
-    init(destination: String, layout: Layout) {
+    init(destination: String, layout: Layout, roll: RollSheet? = nil) {
         self.destination = destination
         self.layout = layout
+        self.roll = roll
     }
 
     func plan(_ scan: Scan) -> ImportPlan {
         var planner = self
         var plan = ImportPlan(skipped: scan.skipped, destination: destination)
-        for group in scan.groups {
-            planner.add(group, to: &plan)
+        plan.roll = roll
+        let times = frameTimes(scan.groups)
+        for (index, group) in scan.groups.enumerated() {
+            planner.add(group, taken: times[index], to: &plan)
         }
         return plan
     }
 
-    private mutating func add(_ group: FileGroup, to plan: inout ImportPlan) {
+    /// Times for the frames of a roll, by group. Names are compared as Finder does, so that
+    /// `2.jpg` comes before `10.jpg`. A frame that is left out still keeps its place.
+    private func frameTimes(_ groups: [FileGroup]) -> [Int: CaptureDate] {
+        guard let roll else { return [:] }
+        let frames = groups.indices.filter { groups[$0].hasPicture }.sorted {
+            let (first, second) = (groups[$0].files[0].path, groups[$1].files[0].path)
+            return first.compare(second, options: [.caseInsensitive, .numeric]) == .orderedAscending
+        }
+        return Dictionary(
+            uniqueKeysWithValues: frames.enumerated().map {
+                ($1, roll.shootDate.adding(seconds: $0))
+            })
+    }
+
+    private mutating func add(
+        _ group: FileGroup, taken: CaptureDate?, to plan: inout ImportPlan
+    ) {
         func leaveOut(_ reason: ImportPlan.LeftOut.Reason) {
             plan.leftOut += group.files.map { .init(source: $0.path, reason: reason) }
         }
 
-        guard let date = group.captureDate else { return leaveOut(.noDate) }
+        // A roll sheet dates the whole roll. The dates in scans say when they were scanned.
+        guard let date = roll?.shootDate ?? group.captureDate else { return leaveOut(.noDate) }
 
         // Each folder below the destination must be a plain folder or not there yet.
         var path = destination
@@ -205,7 +241,9 @@ struct Planner {
             path += (path == "/" ? "" : "/") + name
             var status = stat()
             if lstat(path, &status) == 0 {
-                guard status.st_mode & S_IFMT == S_IFDIR else { return leaveOut(.blocked(path: path)) }
+                guard status.st_mode & S_IFMT == S_IFDIR else {
+                    return leaveOut(.blocked(path: path))
+                }
             } else if errno == ENOENT {
                 missing.append(path)
             } else {
@@ -228,7 +266,8 @@ struct Planner {
 
         // The whole group gets the same number, so that it stays together.
         let names = group.files.map { ($0.path as NSString).lastPathComponent }
-        let base = names.map { ($0 as NSString).deletingPathExtension }
+        let base =
+            names.map { ($0 as NSString).deletingPathExtension }
             .min { $0.count < $1.count } ?? ""
 
         search: for number in 0..<Self.attempts {
@@ -254,7 +293,8 @@ struct Planner {
                     copies.append(
                         .init(
                             source: file.path, destination: target, isRenamed: number > 0,
-                            isUnreadable: file.isUnreadable))
+                            isUnreadable: file.isUnreadable,
+                            taken: file.kind == .sidecar ? nil : taken))
                 }
             }
 

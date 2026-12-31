@@ -7,10 +7,12 @@ enum Command: Equatable {
     struct Request: Equatable {
         var source: String
         var destination: String
-        var layout = Layout.defaultTemplate
+        /// Nil for the default, which depends on whether there is a roll sheet.
+        var layout: String?
         var event: String?
         var date = DateTag.original
         var moveSources = false
+        var roll: String?
     }
 
     case help
@@ -67,7 +69,7 @@ enum Command: Equatable {
         var moveSources = false
         var rest = arguments[...]
         while let argument = rest.popFirst() {
-            if argument == "--event" || argument == "--layout" {
+            if argument == "--event" || argument == "--layout" || argument == "--roll" {
                 guard options[argument] == nil, let value = rest.popFirst() else {
                     return .misused("\(argument) needs one value")
                 }
@@ -85,10 +87,13 @@ enum Command: Equatable {
         guard folders.count == 2, !folders.contains("") else {
             return .misused("\(name) needs a source folder and a destination folder")
         }
+        if options["--roll"] != nil && date == .created {
+            return .misused("--use-create-date has no effect with --roll, which gives the date")
+        }
         let request = Request(
             source: folders[0], destination: folders[1],
-            layout: options["--layout"] ?? Layout.defaultTemplate, event: options["--event"],
-            date: date, moveSources: moveSources)
+            layout: options["--layout"], event: options["--event"],
+            date: date, moveSources: moveSources, roll: options["--roll"])
         return name == "apply" ? .apply(request) : .plan(request)
     }
 
@@ -108,8 +113,10 @@ enum Command: Equatable {
 
         Options:
           --event <name>        Event name for the folder layout.
+          --roll <file>         Film scans of one roll, described in a .json or .csv file.
           --layout <template>   Folders below the destination. Default: \(Layout.defaultTemplate)
-                                Also: {month}, {day}.
+                                Also: {month}, {day}. With --roll, {stock} and {camera},
+                                and the default is \(Layout.defaultFilmTemplate)
           --use-create-date     File by CreateDate, not DateTimeOriginal. For film scans.
           --move-sources        After every copy is verified, move the sources into a
                                 "Lightproof Review" folder on the same drive.

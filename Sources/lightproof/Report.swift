@@ -6,9 +6,11 @@ import LightproofCore
 /// A plan as text, one line for every action.
 enum Report {
     static func lines(_ plan: ImportPlan) -> [String] {
-        var lines = plan.newFolders.map { "create  \(quoted($0))" }
+        var lines = plan.roll.map(Report.lines) ?? []
+        lines += plan.newFolders.map { "create  \(quoted($0))" }
         lines += plan.copies.map { copy in
             var line = "copy    \(quoted(copy.source)) -> \(quoted(copy.destination))"
+            if let taken = copy.taken { line += "  [taken \(time(taken))]" }
             if copy.isRenamed { line += "  [numbered: name taken]" }
             if copy.isUnreadable { line += "  [warning: ExifTool could not read it]" }
             return line
@@ -29,6 +31,23 @@ enum Report {
                 + "\(plan.leftOut.count) left out, \(plan.skipped.count) skipped. "
                 + "Nothing was written.")
         return lines
+    }
+
+    /// What a roll sheet says about every frame.
+    private static func lines(_ roll: RollSheet) -> [String] {
+        let values: [(String, String?)] = [
+            ("camera make", roll.cameraMake), ("camera model", roll.cameraModel),
+            ("lens", roll.lens), ("stock", roll.stock), ("ISO", String(roll.iso)),
+            ("lab", roll.lab),
+        ]
+        return values.compactMap { name, value in value.map { "roll    \(name): \(quoted($0))" } }
+            + ["note    Metadata is not written yet. Apply only copies the files."]
+    }
+
+    private static func time(_ date: CaptureDate) -> String {
+        String(
+            format: "%04d-%02d-%02d %02d:%02d:%02d", date.year, date.month, date.day, date.hour,
+            date.minute, date.second)
     }
 
     static func line(_ event: ApplyEvent) -> String {

@@ -2,7 +2,8 @@
 
 /// When a picture was taken, on the camera's clock. There is no time zone, so the day never shifts.
 public struct CaptureDate: Equatable, Sendable {
-    public let year, month, day, hour, minute, second: Int
+    public let year, month, day: Int
+    public private(set) var hour, minute, second: Int
 
     /// Reads ExifTool's `YYYY:MM:DD HH:MM:SS`, ignoring any fraction or time zone after it.
     /// Returns nil for anything else, including the zeros or blanks of an unset camera clock.
@@ -19,5 +20,13 @@ public struct CaptureDate: Equatable, Sendable {
         guard (1...days[month - 1]).contains(day) else { return nil }
         (self.year, self.month, self.day) = (year, month, day)
         (self.hour, self.minute, self.second) = (hour, minute, second)
+    }
+
+    /// Later on the same day. The caller keeps the result before midnight.
+    func adding(seconds: Int) -> CaptureDate {
+        var later = self
+        let total = hour * 3600 + minute * 60 + second + seconds
+        (later.hour, later.minute, later.second) = (total / 3600, total / 60 % 60, total % 60)
+        return later
     }
 }
