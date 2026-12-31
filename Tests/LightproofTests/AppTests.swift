@@ -75,6 +75,27 @@ import Testing
         #expect(!model.canPreview)
     }
 
+    @Test func trimsSpacesAroundTheEventName() async throws {
+        try card.add("a.jpg", Data("a".utf8))
+        let model = model()
+        model.event = "  Beach day "
+
+        await model.preview()
+
+        guard case .ready(let preview) = model.state else {
+            Issue.record("no preview: \(model.state)")
+            return
+        }
+        let folders = preview.sections.first { $0.title == "Folders to create" }
+        #expect(folders?.rows.last?.text.hasSuffix("/2024-05-06_Beach day") == true)
+    }
+
+    @Test func needsMoreThanSpacesForAnEvent() {
+        let model = model()
+        model.event = "   "
+        #expect(!model.canPreview)
+    }
+
     @Test func saysWhyThereIsNoPreview() async {
         let model = model()
         model.event = "../x"

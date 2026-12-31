@@ -31,7 +31,12 @@ final class PreviewModel {
     }
 
     var canPreview: Bool {
-        source != nil && destination != nil && !event.isEmpty && state != .working
+        source != nil && destination != nil && !trimmedEvent.isEmpty && state != .working
+    }
+
+    /// A space typed by accident would otherwise end up in the folder name.
+    private var trimmedEvent: String {
+        event.trimmingCharacters(in: .whitespaces)
     }
 
     func preview() async {
@@ -39,7 +44,7 @@ final class PreviewModel {
         discard()
         state = .working
         let wanted = generation
-        let (makePlan, event) = (makePlan, event)
+        let (makePlan, event) = (makePlan, trimmedEvent)
         let from = source.path(percentEncoded: false)
         let to = destination.path(percentEncoded: false)
 
