@@ -11,11 +11,15 @@ import Testing
     private let home: Source
     private let library: Source
     private let card: String
+    private let logFolder: Source
+    private let logs: LogStore
 
     init() throws {
         home = try Source()
         library = try Source()
         card = home.path + "/card"
+        logFolder = try Source()
+        logs = LogStore(folder: logFolder.path)
         try add("IMG_1.CR3", "raw")
         try add("IMG_2.jpg", "jpeg")
     }
@@ -65,7 +69,7 @@ import Testing
         let plan = try plan()
         let before = try home.snapshot()
 
-        let result = try plan.apply()
+        let result = try plan.apply(logs: logs)
 
         #expect(result.isComplete)
         #expect(try files(in: library.path) == [day + "IMG_1.CR3", day + "IMG_2.jpg"])
@@ -78,7 +82,7 @@ import Testing
     }
 
     @Test func keepsTheModificationDate() throws {
-        _ = try plan().apply()
+        _ = try plan().apply(logs: logs)
         func date(_ path: String) throws -> Date? {
             try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
         }
@@ -91,7 +95,7 @@ import Testing
     func stopsBeforeWritingIfSourcesChanged(name: String) throws {
         let plan = try plan()
         try add(name, "something else")
-        #expect(throws: ApplyError.self) { try plan.apply() }
+        #expect(throws: ApplyError.self) { try plan.apply(logs: logs) }
         #expect(try files(in: library.path).isEmpty)
     }
 
@@ -99,7 +103,7 @@ import Testing
         let plan = try plan(move: true)
         try library.add(day + "IMG_1.CR3", Data("theirs".utf8))
 
-        let result = try plan.apply()
+        let result = try plan.apply(logs: logs)
 
         #expect(problems(result) == [.nameTaken])
         #expect(text(library.path + "/" + day + "IMG_1.CR3") == "theirs")
@@ -109,7 +113,7 @@ import Testing
 
     @Test func neverOverwritesAFileThatAppearsWhileCopying() throws {
         let target = library.path + "/" + day + "IMG_1.CR3"
-        let result = try plan().apply(shouldStop: {
+        let result = try plan().apply(logs: logs, shouldStop: {
             if partial() != nil && text(target) == nil {
                 FileManager.default.createFile(atPath: target, contents: Data("theirs".utf8))
             }
@@ -124,7 +128,7 @@ import Testing
     @Test func setsAsideACopyThatDoesNotVerify() throws {
         var spoiled = false
         var calls = 0
-        let result = try plan(move: true).apply(shouldStop: {
+        let result = try plan(move: true).apply(logs: logs, shouldStop: {
             guard !spoiled, let path = partial() else { return false }
             calls += 1
             // The second question while copying comes after the bytes were written.
@@ -145,7 +149,7 @@ import Testing
     }
 
     @Test func interruptionLeavesSourcesAloneAndSetsTheCopyAside() throws {
-        let result = try plan(move: true).apply(shouldStop: { partial() != nil })
+        let result = try plan(move: true).apply(logs: logs, shouldStop: { partial() != nil })
 
         #expect(result.isStopped && !result.isComplete)
         #expect(problems(result) == [.interrupted])
@@ -162,7 +166,7 @@ import Testing
         let plan = try plan()
         #expect(library.relative(plan.partials.map(\.source)) == [name])
         #expect(text(library.path + "/" + name) == "half")
-        _ = try plan.apply()
+        _ = try plan.apply(logs: logs)
 
         #expect(text(library.path + "/" + name) == nil)
         #expect(plan.partials.map { text($0.destination) } == ["half"])
@@ -173,7 +177,7 @@ import Testing
         #expect(try plan().moves.isEmpty)
         let plan = try plan(move: true)
 
-        let result = try plan.apply()
+        let result = try plan.apply(logs: logs)
 
         #expect(result.isComplete)
         let left = try files(in: home.path)
@@ -187,7 +191,7 @@ import Testing
         let plan = try plan(move: true)
         try Data("edit".utf8).write(to: URL(filePath: library.path + "/" + day + "IMG_2.jpg"))
 
-        let result = try plan.apply()
+        let result = try plan.apply(logs: logs)
 
         #expect(problems(result) == [.noLongerIdentical])
         #expect(try files(in: home.path) == ["card/IMG_1.CR3", "card/IMG_2.jpg"])

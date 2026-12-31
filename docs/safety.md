@@ -24,7 +24,23 @@ These are the design rules for Lightproof. The software is still in development.
 - With `--move-sources`, sources move only if every copy and check succeeded. They go into
   `Lightproof Review` beside the source folder, or inside it if it is the top of a drive.
 - Copies keep the modification date, but not Finder tags or other extended attributes.
-- There is no undo or log yet.
+
+## Logs
+- Each step of a run is written to a log, and flushed to the drive, before it is taken. If the log
+  cannot be written, nothing more is done.
+- Logs are in `~/Library/Application Support/Lightproof/Logs`, readable only by you. They hold file
+  paths and checksums, and are never sent anywhere.
+
+## How `undo` works
+- `lightproof undo` picks the latest run that has something to undo, or the one you name. It shows
+  what it would do and waits for you to type `yes`. This also works after a crash.
+- Moved sources go back to their old place. Then the copies go into `Lightproof Review` in the
+  destination, or into the Trash with `--trash`.
+- A file that changed since the run is left where it is, as is a source whose old place is taken.
+  Both are reported. So an XMP file you have since edited stays, even though its picture is removed.
+- If a copy's source is gone or changed, the preview warns you: the copy may be the only one. Take
+  care with `--trash`, since emptying the Trash loses it.
+- Folders that a run created stay, as do unverified copies already set aside.
 
 No tool replaces a backup. Keep one.
 

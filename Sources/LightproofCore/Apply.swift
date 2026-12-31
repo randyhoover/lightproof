@@ -26,6 +26,8 @@ public enum ApplyEvent: Equatable, Sendable {
         case verificationFailed
         case noLongerIdentical
         case interrupted
+        /// The step could not be logged, so it was not taken.
+        case notLogged
         case system(code: Int32)
     }
 
@@ -41,6 +43,8 @@ public enum ApplyEvent: Equatable, Sendable {
 }
 
 public struct ApplyResult: Equatable, Sendable {
+    /// The name of the run's log, to undo it by.
+    public internal(set) var run = ""
     public internal(set) var events: [ApplyEvent] = []
     /// True if the run ended early, leaving part of the plan undone.
     public internal(set) var isStopped = false
@@ -58,18 +62,26 @@ extension ImportPlan {
     public var hasWork: Bool { !copies.isEmpty || !partials.isEmpty || !moves.isEmpty }
 
     /// Does what the plan says and nothing else. Sources are moved only if everything before that
-    /// worked.
+    /// worked. Every step is logged first; without a log nothing is done.
     ///
     /// `shouldStop` is asked between steps and while copying. `onEvent` hears of each change.
     public func apply(
-        shouldStop: () -> Bool = { false }, onEvent: (ApplyEvent) -> Void = { _ in }
+        logs: LogStore, shouldStop: () -> Bool = { false },
+        onEvent: (ApplyEvent) -> Void = { _ in }
     ) throws -> ApplyResult {
         try Self.check(source: source, destination: destination)
         try checkSources()
 
+        let log = try logs.create(run: run)
+        let started = LogEntry.started(
+            at: Date().timeIntervalSince1970, source: source, destination: destination,
+            sourceReview: moves.isEmpty ? nil : sourceReviewAnchor)
+        guard log.add(started) else { throw LogError.unusable(path: logs.folder) }
+
         return withoutActuallyEscaping(shouldStop) { shouldStop in
             withoutActuallyEscaping(onEvent) { onEvent in
-                var run = Run(plan: self, shouldStop: shouldStop, onEvent: onEvent)
+                var run = Run(plan: self, log: log, shouldStop: shouldStop, onEvent: onEvent)
+                run.result.run = log.run
                 run.perform()
                 return run.result
             }
@@ -87,9 +99,22 @@ extension ImportPlan {
 
 private struct Run {
     let plan: ImportPlan
+    let log: RunLog
     let shouldStop: () -> Bool
     let onEvent: (ApplyEvent) -> Void
     var result = ApplyResult()
+    /// The checksum of each source that was copied or confirmed.
+    private var checksums: [String: String] = [:]
+
+    init(
+        plan: ImportPlan, log: RunLog, shouldStop: @escaping () -> Bool,
+        onEvent: @escaping (ApplyEvent) -> Void
+    ) {
+        self.plan = plan
+        self.log = log
+        self.shouldStop = shouldStop
+        self.onEvent = onEvent
+    }
 
     mutating func perform() {
         for partial in plan.partials where !isStopping() {
@@ -121,13 +146,24 @@ private struct Run {
         record(.failed(path: path, problem: problem))
         // Going on would not help after these.
         switch problem {
-        case .sourceChanged, .interrupted, .system(ENOSPC), .system(EDQUOT):
+        case .sourceChanged, .interrupted, .notLogged, .system(ENOSPC), .system(EDQUOT):
             result.isStopped = true
         default: break
         }
     }
 
+    /// Logs a step. If that fails the run stops.
+    private mutating func note(_ entry: LogEntry, for path: String) -> Bool {
+        if log.add(entry) { return true }
+        fail(path, .notLogged)
+        return false
+    }
+
     private mutating func makeFolders(_ path: String, below root: String) -> Bool {
+        var status = stat()
+        if lstat(path, &status) != 0 {
+            guard note(.creatingFolder(path: path), for: path) else { return false }
+        }
         var created: [String] = []
         let code = FileOperations.makeFolders(path, below: root) { created.append($0) }
         for folder in created { record(.createdFolder(path: folder)) }
@@ -145,28 +181,37 @@ private struct Run {
         }
 
         let temporary = folder + "/" + Review.partialPrefix + UUID().uuidString
+        let entry = LogEntry.copying(
+            source: copy.source, temporary: temporary, destination: copy.destination)
+        guard note(entry, for: copy.destination) else { return }
         let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o644)
         guard descriptor >= 0 else { return fail(copy.destination, .system(code: errno)) }
 
         let written = write(copy.source, into: descriptor)
         close(descriptor)
 
-        let problem: ApplyEvent.Problem
+        var problem: ApplyEvent.Problem
         switch written {
         case .failure(let failure):
             problem = failure.problem
         case .success(let checksum):
+            let hex = Checksum.hex(checksum)
             if Checksum.sha256(of: temporary) != checksum {
                 problem = .verificationFailed
+            } else if !log.add(.verified(temporary: temporary, checksum: hex)) {
+                problem = .notLogged
             } else if let code = FileOperations.rename(temporary, to: copy.destination) {
                 problem = code == EEXIST ? .nameTaken : .system(code: code)
             } else {
                 FileOperations.flush(folder: folder)
-                let hex = checksum.map { String(format: "%02x", $0) }.joined()
-                return record(
-                    .copied(source: copy.source, destination: copy.destination, checksum: hex))
+                checksums[copy.source] = hex
+                record(.copied(source: copy.source, destination: copy.destination, checksum: hex))
+                _ = note(.copied(temporary: temporary), for: copy.destination)
+                return
             }
         }
+        // Before anything else, so that undo does not take what has this name for the copy.
+        if !log.add(.notCopied(temporary: temporary)) { result.isStopped = true }
         fail(problem == .sourceChanged ? copy.source : copy.destination, problem)
         setAside(temporary, at: plan.reviewPath(forPartial: temporary))
     }
@@ -226,6 +271,7 @@ private struct Run {
         guard let checksum = Checksum.sha256(of: duplicate.source),
             checksum == Checksum.sha256(of: duplicate.existing)
         else { return fail(duplicate.source, .noLongerIdentical) }
+        checksums[duplicate.source] = Checksum.hex(checksum)
         record(.confirmed(source: duplicate.source, existing: duplicate.existing))
     }
 
@@ -233,19 +279,26 @@ private struct Run {
         var status = stat()
         guard lstat(move.source, &status) == 0, FileStamp(status) == plan.sources[move.source]
         else { return fail(move.source, .sourceChanged) }
-        guard let anchor = plan.sourceReviewAnchor,
+        guard let checksum = checksums[move.source], let anchor = plan.sourceReviewAnchor,
             makeFolders((move.destination as NSString).deletingLastPathComponent, below: anchor)
         else { return }
+        let entry = LogEntry.movingSource(
+            from: move.source, to: move.destination, checksum: checksum)
+        guard note(entry, for: move.source) else { return }
         if let code = FileOperations.rename(move.source, to: move.destination) {
+            _ = note(.notMovedSource(from: move.source), for: move.source)
             return fail(move.source, code == EEXIST ? .nameTaken : .system(code: code))
         }
         record(.movedSource(from: move.source, to: move.destination))
+        _ = note(.movedSource(from: move.source), for: move.source)
     }
 
     /// Moves an unverified copy into the review folder. If that fails it stays, and is reported.
     private mutating func setAside(_ path: String, at destination: String) {
         let folder = (destination as NSString).deletingLastPathComponent
-        guard makeFolders(folder, below: plan.destination) else { return }
+        guard makeFolders(folder, below: plan.destination),
+            note(.settingAside(from: path, to: destination), for: path)
+        else { return }
         if let code = FileOperations.rename(path, to: destination) {
             return fail(path, .system(code: code))
         }

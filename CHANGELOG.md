@@ -15,6 +15,8 @@ There are no releases yet.
 - `--use-create-date` files film scans by CreateDate
 - `lightproof apply` runs a previewed import: verified copies, nothing overwritten
 - `--move-sources` moves sources into a review folder after every copy is verified
+- Every step of a run is logged on the Mac before it is taken
+- `lightproof undo` previews and undoes a run, also after a crash, using a review folder or the Trash
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`
