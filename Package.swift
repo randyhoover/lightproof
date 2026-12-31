@@ -9,10 +9,15 @@ let package = Package(
     products: [
         .library(name: "LightproofCore", targets: ["LightproofCore"]),
         .executable(name: "lightproof", targets: ["lightproof"]),
+        // Not "Lightproof", which would be the same file as "lightproof" on most Macs.
+        .executable(name: "LightproofApp", targets: ["LightproofApp"]),
     ],
     targets: [
         .target(name: "LightproofCore"),
         .executableTarget(name: "lightproof", dependencies: ["LightproofCore"]),
-        .testTarget(name: "LightproofTests", dependencies: ["LightproofCore", "lightproof"]),
+        .executableTarget(name: "LightproofApp", dependencies: ["LightproofCore"]),
+        .testTarget(
+            name: "LightproofTests",
+            dependencies: ["LightproofCore", "lightproof", "LightproofApp"]),
     ]
 )
