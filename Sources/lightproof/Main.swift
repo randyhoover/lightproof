@@ -15,6 +15,8 @@ struct Main {
             run(request, apply: false)
         case .apply(let request):
             run(request, apply: true)
+        case .undo(let run, let toTrash):
+            undo(run, to: toTrash ? .trash : .reviewFolder)
         case .unknown(let argument):
             // debugDescription escapes control characters before they reach the terminal.
             usageError("unknown argument \(argument.debugDescription)")
@@ -49,12 +51,44 @@ struct Main {
         }
 
         let stop = Interruption()
-        let result = try plan.apply(shouldStop: { stop.isRequested }) { event in
+        let result = try plan.apply(logs: .standard, shouldStop: { stop.isRequested }) { event in
             print(Report.line(event))
             fflush(stdout)
         }
         print(Report.summary(result, of: plan))
+        print("To undo: lightproof undo \(Report.quoted(result.run))")
         if !result.isComplete { exit(EXIT_FAILURE) }
+    }
+
+    private static func undo(_ run: String?, to target: UndoTarget) {
+        do {
+            guard let plan = try UndoPlan.make(run: run, logs: .standard) else {
+                print("There is nothing to undo.")
+                return
+            }
+            for line in Report.lines(plan, target: target) { print(line) }
+            guard plan.hasWork else {
+                print("There is nothing to undo.")
+                return
+            }
+            print("Undo this run? Type yes to go ahead: ", terminator: "")
+            fflush(stdout)
+            guard readLine() == "yes" else {
+                fail("not undone. Nothing was changed.", status: EXIT_FAILURE)
+            }
+
+            let stop = Interruption()
+            let result = try plan.apply(
+                to: target, logs: .standard, shouldStop: { stop.isRequested }
+            ) { event in
+                print(Report.line(event))
+                fflush(stdout)
+            }
+            print(Report.summary(result, of: plan))
+            if !result.isComplete { exit(EXIT_FAILURE) }
+        } catch {
+            fail("\(error)", status: EXIT_FAILURE)
+        }
     }
 
     private static func absolute(_ path: String) -> String {

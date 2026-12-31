@@ -24,6 +24,13 @@ import Testing
         #expect(Command(arguments: [option, "extra"]) == .unknown("extra"))
     }
 
+    @Test func parsesUndo() {
+        #expect(Command(arguments: ["undo"]) == .undo(run: nil, toTrash: false))
+        #expect(Command(arguments: ["undo", "a", "--trash"]) == .undo(run: "a", toTrash: true))
+        #expect(Command(arguments: ["undo", "--delete"]) == .unknown("--delete"))
+        #expect(Command(arguments: ["undo", "a", "b"]) == .misused("undo takes at most one run"))
+    }
+
     @Test func versionIsSet() {
         #expect(!Lightproof.version.isEmpty)
     }

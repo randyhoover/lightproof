@@ -18,6 +18,8 @@ enum Command: Equatable {
     case plan(Request)
     /// Preview, ask, then do it.
     case apply(Request)
+    /// Preview the undo of a run, ask, then do it. Without a name, the latest run.
+    case undo(run: String?, toTrash: Bool)
     case unknown(String)
     case misused(String)
 
@@ -34,9 +36,28 @@ enum Command: Equatable {
             self = arguments.count == 1 ? .version : .unknown(arguments[1])
         case "plan", "apply":
             self = .parseImport(first, Array(arguments.dropFirst()))
+        case "undo":
+            self = .parseUndo(Array(arguments.dropFirst()))
         default:
             self = .unknown(first)
         }
+    }
+
+    private static func parseUndo(_ arguments: [String]) -> Command {
+        var run: String?
+        var toTrash = false
+        for argument in arguments {
+            if argument == "--trash" {
+                toTrash = true
+            } else if argument.hasPrefix("-") {
+                return .unknown(argument)
+            } else if run != nil || argument.isEmpty {
+                return .misused("undo takes at most one run")
+            } else {
+                run = argument
+            }
+        }
+        return .undo(run: run, toTrash: toTrash)
     }
 
     private static func parseImport(_ name: String, _ arguments: [String]) -> Command {
@@ -76,11 +97,14 @@ enum Command: Equatable {
 
         Usage: lightproof plan <source> <destination> [options]
                lightproof apply <source> <destination> [options]
+               lightproof undo [<run>] [--trash]
                lightproof [option]
 
         Commands:
           plan          Show what an import would do. Nothing is written.
           apply         Show the plan, ask, then copy and verify.
+          undo          Show what undoing a run would do, ask, then do it. Without <run>,
+                        the latest run that has something to undo.
 
         Options:
           --event <name>        Event name for the folder layout.
@@ -89,6 +113,8 @@ enum Command: Equatable {
           --use-create-date     File by CreateDate, not DateTimeOriginal. For film scans.
           --move-sources        After every copy is verified, move the sources into a
                                 "Lightproof Review" folder on the same drive.
+          --trash               With undo: put created files in the Trash, not in a
+                                "Lightproof Review" folder.
           -h, --help            Show this help.
           --version             Show the version.
         """

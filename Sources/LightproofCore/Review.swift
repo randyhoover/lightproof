@@ -19,6 +19,16 @@ enum Review {
             parts.tm_mday, parts.tm_hour, parts.tm_min, parts.tm_sec)
     }
 
+    /// Where a file inside the destination is set aside, keeping its place below it.
+    static func path(for path: String, in destination: String, run: String) -> String {
+        let root = destination == "/" ? "" : destination
+        var relative = String(decoding: path.utf8.dropFirst(root.utf8.count), as: UTF8.self)
+        // Without the leading dot, so that it can be seen.
+        relative = relative.replacingOccurrences(
+            of: "/" + partialPrefix, with: "/" + partialPrefix.dropFirst())
+        return "\(root)/\(folderName)/\(run)\(relative)"
+    }
+
     /// The folder that sources are moved into, and the existing folder it is made in. It is beside
     /// the source folder, or inside it if that is the top of a drive.
     static func forSources(of source: String, run: String) -> (anchor: String, folder: String)? {

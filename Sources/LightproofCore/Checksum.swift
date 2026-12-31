@@ -4,6 +4,10 @@ import CryptoKit
 import Darwin
 
 enum Checksum {
+    static func hex(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
     /// The SHA-256 of a regular file. Nil if it cannot be read or is a symlink.
     static func sha256(of path: String) -> SHA256.Digest? {
         // Non-blocking, so that a pipe cannot make this wait.

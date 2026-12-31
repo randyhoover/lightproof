@@ -67,6 +67,72 @@ enum Report {
         return summary
     }
 
+    static func lines(_ plan: UndoPlan, target: UndoTarget) -> [String] {
+        var lines = [
+            "Run \(quoted(plan.run)): \(quoted(plan.source)) -> \(quoted(plan.destination))"
+        ]
+        lines += plan.returns.map { "return  \(quoted($0.from)) -> \(quoted($0.to))" }
+        lines += plan.removals.map { removal in
+            var line =
+                switch target {
+                case .reviewFolder:
+                    "remove  \(quoted(removal.path)) -> \(quoted(removal.reviewPath))"
+                case .trash: "trash   \(quoted(removal.path))"
+                }
+            if removal.isPartial { line += "  [not verified]" }
+            if removal.isOnlyCopy { line += "  [warning: its source is gone or changed]" }
+            return line
+        }
+        lines += plan.kept.map { "keep    \(quoted($0.path)): \(reason($0.reason))" }
+        lines.append(
+            "\(plan.returns.count) sources to return, \(plan.removals.count) files to remove, "
+                + "\(plan.kept.count) left as they are. Folders stay. Nothing was changed.")
+        return lines
+    }
+
+    static func line(_ event: UndoEvent) -> String {
+        switch event {
+        case .returned(let from, let to): "returned \(quoted(from)) -> \(quoted(to))"
+        case .removed(let path, let to): "removed  \(quoted(path)) -> \(quoted(to))"
+        case .failed(let path, let problem): "FAILED   \(quoted(path)): \(reason(problem))"
+        }
+    }
+
+    static func summary(_ result: UndoResult, of plan: UndoPlan) -> String {
+        var returned = 0
+        var removed = 0
+        var failed = 0
+        for event in result.events {
+            switch event {
+            case .returned: returned += 1
+            case .removed: removed += 1
+            case .failed: failed += 1
+            }
+        }
+        var summary =
+            "\(returned) of \(plan.returns.count) sources returned, "
+            + "\(removed) of \(plan.removals.count) files removed, \(failed) failed."
+        if result.isStopped { summary += " Stopped before the end." }
+        return summary
+    }
+
+    private static func reason(_ reason: UndoPlan.Kept.Reason) -> String {
+        switch reason {
+        case .changed: "changed since the run"
+        case .missing: "not there any more"
+        case .oldPlaceTaken: "something else is in its old place"
+        }
+    }
+
+    private static func reason(_ problem: UndoEvent.Problem) -> String {
+        switch problem {
+        case .changed: "it changed after the preview"
+        case .notLogged: "the log could not be written"
+        case .system(let code): String(cString: strerror(code))
+        case .trash(let message): "it could not be put in the Trash: \(quoted(message))"
+        }
+    }
+
     private static func reason(_ problem: ApplyEvent.Problem) -> String {
         switch problem {
         case .nameTaken: "something with this name appeared, and was left as it is"
@@ -74,6 +140,7 @@ enum Report {
         case .verificationFailed: "the copy does not match the source"
         case .noLongerIdentical: "it is no longer identical to the file that was to stand for it"
         case .interrupted: "interrupted"
+        case .notLogged: "the log could not be written"
         case .system(let code): String(cString: strerror(code))
         }
     }

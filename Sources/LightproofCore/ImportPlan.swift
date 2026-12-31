@@ -109,12 +109,7 @@ public struct ImportPlan: Equatable, Sendable {
 
     /// Where an unverified copy inside the destination is set aside.
     func reviewPath(forPartial path: String) -> String {
-        let root = destination == "/" ? "" : destination
-        var relative = String(decoding: path.utf8.dropFirst(root.utf8.count), as: UTF8.self)
-        // Without the leading dot, so that it can be seen.
-        relative = relative.replacingOccurrences(
-            of: "/" + Review.partialPrefix, with: "/" + Review.partialPrefix.dropFirst())
-        return "\(root)/\(Review.folderName)/\(run)\(relative)"
+        Review.path(for: path, in: destination, run: run)
     }
 
     /// The destination must be a real folder, and not the source or anything inside it.
