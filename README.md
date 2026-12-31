@@ -3,7 +3,7 @@
 Open source macOS tools for sorting photos, tagging film scans and organizing Lightroom Classic.
 
 > **Status: in development.** There is nothing to download yet. The command line tool can preview,
-> apply and undo an import, and the Mac app can preview one, but both are new, so try them only on
+> and the Mac app can preview, apply and undo an import, but both are new, so try them only on
 > copies of your photos.
 
 ## Planned
@@ -37,7 +37,7 @@ swift run lightproof plan <scans> <destination> --roll roll.json   # see docs/fi
 swift run lightproof undo
 ```
 
-The Mac app can only preview an import so far:
+The Mac app can preview, apply and undo an import. It has no film roll sheet form yet:
 
 ```sh
 scripts/make-app.sh

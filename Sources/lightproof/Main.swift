@@ -59,7 +59,7 @@ struct Main {
             print(Report.line(event))
             fflush(stdout)
         }
-        print(Report.summary(result, of: plan))
+        print(result.summary(of: plan))
         print("To undo: lightproof undo \(Report.quoted(result.run))")
         if !result.isComplete { exit(EXIT_FAILURE) }
     }
@@ -88,7 +88,7 @@ struct Main {
                 print(Report.line(event))
                 fflush(stdout)
             }
-            print(Report.summary(result, of: plan))
+            print(result.summary(of: plan))
             if !result.isComplete { exit(EXIT_FAILURE) }
         } catch {
             fail("\(error)", status: EXIT_FAILURE)
