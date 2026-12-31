@@ -35,6 +35,12 @@ public struct ImportPlan: Equatable, Sendable {
         public let existing: String
     }
 
+    /// A file to set aside in a review folder.
+    public struct Move: Equatable, Sendable {
+        public let source: String
+        public let destination: String
+    }
+
     public struct LeftOut: Equatable, Sendable {
         public enum Reason: Equatable, Sendable {
             case noDate, unreadable, nameTooLong, noFreeName
@@ -50,19 +56,65 @@ public struct ImportPlan: Equatable, Sendable {
     public internal(set) var copies: [Copy] = []
     public internal(set) var duplicates: [Duplicate] = []
     public internal(set) var leftOut: [LeftOut] = []
+    /// Sources to move once everything else has worked. Empty unless asked for.
+    public internal(set) var moves: [Move] = []
+    /// Unverified copies left by an interrupted run, to set aside.
+    public internal(set) var partials: [Move] = []
     /// What the scan did not look at.
     public let skipped: [SkippedItem]
+
+    /// The scanned folder and the folder imported into.
+    public internal(set) var source = ""
+    public let destination: String
+    /// Every source file as it was when the plan was made.
+    var sources: [String: FileStamp] = [:]
+    /// The existing folder that the sources' review folder is made in.
+    var sourceReviewAnchor: String?
+    /// Names the review folders of this run.
+    var run = Review.runName()
 
     /// Scans `source` and plans its import into `destination`. Both are absolute paths.
     public static func make(
         source: String, destination: String, layout: Layout, date: DateTag = .original,
-        using tool: ExifTool
+        moveSources: Bool = false, using tool: ExifTool
     ) throws -> ImportPlan {
         let destination = trimmed(destination)
         // Before the scan, which can take a while.
         try check(source: trimmed(source), destination: destination)
         let scan = try Scan.folder(URL(filePath: source), using: tool, date: date)
-        return Planner(destination: destination, layout: layout).plan(scan)
+        return make(
+            scan: scan, source: trimmed(URL(filePath: source).path(percentEncoded: false)),
+            destination: destination, layout: layout, moveSources: moveSources)
+    }
+
+    /// `source` must be spelled as it is at the start of the scanned paths.
+    static func make(
+        scan: Scan, source: String, destination: String, layout: Layout, moveSources: Bool
+    ) -> ImportPlan {
+        var plan = Planner(destination: destination, layout: layout).plan(scan)
+        plan.source = source
+        for file in scan.groups.flatMap(\.files) { plan.sources[file.path] = file.stamp }
+
+        if moveSources, let review = Review.forSources(of: source, run: plan.run) {
+            plan.sourceReviewAnchor = review.anchor
+            let imported = plan.copies.map(\.source) + plan.duplicates.map(\.source)
+            plan.moves = imported.map { path in
+                let below = path.utf8.dropFirst(source.utf8.count)
+                let relative = String(decoding: below, as: UTF8.self)
+                return Move(source: path, destination: review.folder + relative)
+            }
+        }
+        return plan
+    }
+
+    /// Where an unverified copy inside the destination is set aside.
+    func reviewPath(forPartial path: String) -> String {
+        let root = destination == "/" ? "" : destination
+        var relative = String(decoding: path.utf8.dropFirst(root.utf8.count), as: UTF8.self)
+        // Without the leading dot, so that it can be seen.
+        relative = relative.replacingOccurrences(
+            of: "/" + Review.partialPrefix, with: "/" + Review.partialPrefix.dropFirst())
+        return "\(root)/\(Review.folderName)/\(run)\(relative)"
     }
 
     /// The destination must be a real folder, and not the source or anything inside it.
@@ -118,6 +170,8 @@ struct Planner {
     private struct Folder {
         var entries: [String: Entry] = [:]
         var stems: Set<String> = []
+        /// Unverified copies left there by an interrupted run.
+        var partials: [String] = []
 
         mutating func add(_ name: String, _ entry: Entry) {
             entries[fold(name)] = entry
@@ -135,7 +189,7 @@ struct Planner {
 
     func plan(_ scan: Scan) -> ImportPlan {
         var planner = self
-        var plan = ImportPlan(skipped: scan.skipped)
+        var plan = ImportPlan(skipped: scan.skipped, destination: destination)
         for group in scan.groups {
             planner.add(group, to: &plan)
         }
@@ -167,6 +221,14 @@ struct Planner {
         let key = fold(path)
         guard var folder = folders[key] ?? contents(of: path, isMissing: !missing.isEmpty) else {
             return leaveOut(.blocked(path: path))
+        }
+
+        // Listed the first time the folder is planned into.
+        if folders[key] == nil {
+            folders[key] = folder
+            plan.partials += folder.partials.map {
+                .init(source: $0, destination: plan.reviewPath(forPartial: $0))
+            }
         }
 
         // The whole group gets the same number, so that it stays together.
@@ -224,8 +286,12 @@ struct Planner {
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: path) else {
             return nil
         }
-        for name in names {
-            folder.add(name, Entry(contents: path + "/" + name, path: path + "/" + name))
+        for name in names.sorted() {
+            if name.hasPrefix(Review.partialPrefix) {
+                folder.partials.append(path + "/" + name)
+            } else {
+                folder.add(name, Entry(contents: path + "/" + name, path: path + "/" + name))
+            }
         }
         return folder
     }
