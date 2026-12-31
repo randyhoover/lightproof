@@ -21,6 +21,7 @@ ask in an issue before adding one.
 swift build
 swift test
 swift run lightproof --help
+scripts/make-app.sh   # builds .build/Lightproof.app
 ```
 
 Tests that run ExifTool use `/usr/local/bin/exiftool`, or the script named in

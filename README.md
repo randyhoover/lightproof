@@ -3,7 +3,8 @@
 Open source macOS tools for sorting photos, tagging film scans and organizing Lightroom Classic.
 
 > **Status: in development.** There is nothing to download yet. The command line tool can preview,
-> apply and undo an import, but it is new, so try it only on copies of your photos.
+> apply and undo an import, and the Mac app can preview one, but both are new, so try them only on
+> copies of your photos.
 
 ## Planned
 First release goal ([MVP milestone](https://github.com/randyhoover/lightproof/milestone/1)), as a command line tool and a Mac app:
@@ -34,6 +35,13 @@ swift run lightproof plan <source> <destination> --event "Event name"
 swift run lightproof apply <source> <destination> --event "Event name"
 swift run lightproof plan <scans> <destination> --roll roll.json   # see docs/film-workflow.md
 swift run lightproof undo
+```
+
+The Mac app can only preview an import so far:
+
+```sh
+scripts/make-app.sh
+open .build/Lightproof.app
 ```
 
 ## Documentation

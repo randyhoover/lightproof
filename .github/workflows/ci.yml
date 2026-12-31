@@ -44,6 +44,8 @@ jobs:
           echo "LIGHTPROOF_TEST_EXIFTOOL=$script" >> "$GITHUB_ENV"
       - run: swift build
       - run: swift test
+      - name: Build the app
+        run: scripts/make-app.sh
 
   # One stable check name for branch protection, whatever the matrix holds.
   result:

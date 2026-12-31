@@ -20,6 +20,7 @@ There are no releases yet.
 - `--move-sources` moves sources into a review folder after every copy is verified
 - Every step of a run is logged on the Mac before it is taken
 - `lightproof undo` previews and undoes a run, also after a crash, using a review folder or the Trash
+- Mac app that previews an import from a source and destination folder, writing nothing
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`
