@@ -32,6 +32,7 @@ swift test
 swift run lightproof --help
 swift run lightproof plan <source> <destination> --event "Event name"
 swift run lightproof apply <source> <destination> --event "Event name"
+swift run lightproof plan <scans> <destination> --roll roll.json   # see docs/film-workflow.md
 swift run lightproof undo
 ```
 
