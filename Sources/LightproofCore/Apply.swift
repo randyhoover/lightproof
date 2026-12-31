@@ -7,9 +7,11 @@ import Foundation
 /// Why a plan was not started. Nothing has been written.
 public enum ApplyError: Error, Equatable, CustomStringConvertible {
     case sourcesChanged(paths: [String])
+    case noExifTool
 
     public var description: String {
         switch self {
+        case .noExifTool: "ExifTool is needed to write metadata. Nothing was written."
         case .sourcesChanged(let paths):
             "The source changed after the preview (\(paths.count) files, such as "
                 + "\((paths.first ?? "").debugDescription)). Nothing was written; preview again."
@@ -28,12 +30,15 @@ public enum ApplyEvent: Equatable, Sendable {
         case interrupted
         /// The step could not be logged, so it was not taken.
         case notLogged
+        case metadata(message: String)
         case system(code: Int32)
     }
 
     case createdFolder(path: String)
     /// `checksum` is the SHA-256 that the source and the copy share, in hex.
     case copied(source: String, destination: String, checksum: String)
+    /// The roll sheet was written into a new copy or sidecar, which now has this checksum.
+    case wroteMetadata(path: String, checksum: String)
     /// A file that was not copied was checked to be identical to `existing`.
     case confirmed(source: String, existing: String)
     case movedSource(from: String, to: String)
@@ -59,7 +64,11 @@ public struct ApplyResult: Equatable, Sendable {
 
 extension ImportPlan {
     /// True if applying would change or check anything.
-    public var hasWork: Bool { !copies.isEmpty || !partials.isEmpty || !moves.isEmpty }
+    public var hasWork: Bool {
+        !copies.isEmpty || !sidecars.isEmpty || !partials.isEmpty || !moves.isEmpty
+    }
+
+    private var writesMetadata: Bool { !sidecars.isEmpty || copies.contains { $0.taken != nil } }
 
     /// Does what the plan says and nothing else. Sources are moved only if everything before that
     /// worked. Every step is logged first; without a log nothing is done.
@@ -71,6 +80,7 @@ extension ImportPlan {
     ) throws -> ApplyResult {
         try Self.check(source: source, destination: destination)
         try checkSources()
+        if writesMetadata && (roll == nil || tool == nil) { throw ApplyError.noExifTool }
 
         let log = try logs.create(run: run)
         let started = LogEntry.started(
@@ -105,6 +115,8 @@ private struct Run {
     var result = ApplyResult()
     /// The checksum of each source that was copied or confirmed.
     private var checksums: [String: String] = [:]
+    /// The source checksum behind each copy this run made, which metadata may since have changed.
+    private var originals: [String: String] = [:]
 
     init(
         plan: ImportPlan, log: RunLog, shouldStop: @escaping () -> Bool,
@@ -125,6 +137,9 @@ private struct Run {
         }
         for duplicate in plan.duplicates where !isStopping() {
             confirm(duplicate)
+        }
+        for sidecar in plan.sidecars where !isStopping() {
+            create(sidecar)
         }
         // A source leaves its place only when the whole run has worked.
         for move in plan.moves where !isStopping() && result.isComplete {
@@ -173,14 +188,8 @@ private struct Run {
 
     /// Copies to a temporary name, verifies, and only then gives the copy its name.
     private mutating func copy(_ copy: ImportPlan.Copy) {
-        let folder = (copy.destination as NSString).deletingLastPathComponent
-        guard makeFolders(folder, below: plan.destination) else { return }
-        var status = stat()
-        guard lstat(copy.destination, &status) != 0 else {
-            return fail(copy.destination, .nameTaken)
-        }
-
-        let temporary = folder + "/" + Review.partialPrefix + UUID().uuidString
+        guard let folder = prepare(copy.destination) else { return }
+        let temporary = temporaryName(for: copy.destination, in: folder)
         let entry = LogEntry.copying(
             source: copy.source, temporary: temporary, destination: copy.destination)
         guard note(entry, for: copy.destination) else { return }
@@ -200,20 +209,111 @@ private struct Run {
                 problem = .verificationFailed
             } else if !log.add(.verified(temporary: temporary, checksum: hex)) {
                 problem = .notLogged
-            } else if let code = FileOperations.rename(temporary, to: copy.destination) {
-                problem = code == EEXIST ? .nameTaken : .system(code: code)
             } else {
-                FileOperations.flush(folder: folder)
-                checksums[copy.source] = hex
-                record(.copied(source: copy.source, destination: copy.destination, checksum: hex))
-                _ = note(.copied(temporary: temporary), for: copy.destination)
-                return
+                var tagged: String?
+                var writing: ApplyEvent.Problem?
+                if let taken = copy.taken {
+                    let isSidecar = copy.destination.lowercased().hasSuffix(".xmp")
+                    (tagged, writing) = tag(temporary) { metadata throws(FilmMetadata.Failure) in
+                        try metadata.write(into: temporary, taken: taken, isSidecar: isSidecar)
+                    }
+                }
+                if let writing {
+                    problem = writing
+                } else if let code = FileOperations.rename(temporary, to: copy.destination) {
+                    problem = code == EEXIST ? .nameTaken : .system(code: code)
+                } else {
+                    FileOperations.flush(folder: folder)
+                    checksums[copy.source] = hex
+                    originals[copy.destination] = hex
+                    record(
+                        .copied(source: copy.source, destination: copy.destination, checksum: hex))
+                    if let tagged {
+                        record(.wroteMetadata(path: copy.destination, checksum: tagged))
+                    }
+                    _ = note(.copied(temporary: temporary), for: copy.destination)
+                    return
+                }
             }
         }
+        abandon(
+            temporary, problem: problem,
+            at: problem == .sourceChanged ? copy.source : copy.destination)
+    }
+
+    /// Makes a sidecar for a picture that was copied or confirmed.
+    private mutating func create(_ sidecar: ImportPlan.Sidecar) {
+        guard checksums[sidecar.picture] != nil, let folder = prepare(sidecar.destination)
+        else { return }
+        let temporary = temporaryName(for: sidecar.destination, in: folder)
+        let entry = LogEntry.creatingSidecar(
+            temporary: temporary, destination: sidecar.destination)
+        guard note(entry, for: sidecar.destination) else { return }
+
+        var (checksum, problem) = tag(temporary) { metadata throws(FilmMetadata.Failure) in
+            try metadata.createSidecar(at: temporary, taken: sidecar.taken)
+        }
+        if problem == nil, let code = FileOperations.rename(temporary, to: sidecar.destination) {
+            problem = code == EEXIST ? .nameTaken : .system(code: code)
+        }
+        if let problem { return abandon(temporary, problem: problem, at: sidecar.destination) }
+        FileOperations.flush(folder: folder)
+        if let checksum {
+            record(.wroteMetadata(path: sidecar.destination, checksum: checksum))
+        }
+        _ = note(.copied(temporary: temporary), for: sidecar.destination)
+    }
+
+    /// Makes the folder for a new file and checks that its name is free.
+    private mutating func prepare(_ destination: String) -> String? {
+        let folder = (destination as NSString).deletingLastPathComponent
+        guard makeFolders(folder, below: plan.destination) else { return nil }
+        var status = stat()
+        guard lstat(destination, &status) != 0 else {
+            fail(destination, .nameTaken)
+            return nil
+        }
+        return folder
+    }
+
+    /// With the same extension, which tells ExifTool what kind of file it is.
+    private func temporaryName(for destination: String, in folder: String) -> String {
+        let type = (destination as NSString).pathExtension
+        return folder + "/" + Review.partialPrefix + UUID().uuidString + "." + type
+    }
+
+    /// Writes metadata into a temporary file and logs its checksum, before it gets its name.
+    private func tag(
+        _ temporary: String, write: (FilmMetadata) throws(FilmMetadata.Failure) -> Void
+    ) -> (String?, ApplyEvent.Problem?) {
+        guard let roll = plan.roll, let tool = plan.tool else {
+            return (nil, .metadata(message: "ExifTool is not available"))
+        }
+        do {
+            try write(FilmMetadata(roll: roll, tool: tool))
+        } catch {
+            return (nil, .metadata(message: error.message))
+        }
+        guard let checksum = Checksum.sha256(of: temporary).map(Checksum.hex) else {
+            return (nil, .verificationFailed)
+        }
+        guard log.add(.tagged(temporary: temporary, checksum: checksum)) else {
+            return (nil, .notLogged)
+        }
+        return (checksum, nil)
+    }
+
+    /// Gives up on a temporary file, and sets aside what there is of it.
+    private mutating func abandon(
+        _ temporary: String, problem: ApplyEvent.Problem, at path: String
+    ) {
         // Before anything else, so that undo does not take what has this name for the copy.
         if !log.add(.notCopied(temporary: temporary)) { result.isStopped = true }
-        fail(problem == .sourceChanged ? copy.source : copy.destination, problem)
-        setAside(temporary, at: plan.reviewPath(forPartial: temporary))
+        fail(path, problem)
+        var status = stat()
+        if lstat(temporary, &status) == 0 {
+            setAside(temporary, at: plan.reviewPath(forPartial: temporary))
+        }
     }
 
     private struct Failure: Error {
@@ -269,7 +369,9 @@ private struct Run {
 
     private mutating func confirm(_ duplicate: ImportPlan.Duplicate) {
         guard let checksum = Checksum.sha256(of: duplicate.source),
-            checksum == Checksum.sha256(of: duplicate.existing)
+            Checksum.hex(checksum)
+                == (originals[duplicate.existing]
+                    ?? Checksum.sha256(of: duplicate.existing).map(Checksum.hex))
         else { return fail(duplicate.source, .noLongerIdentical) }
         checksums[duplicate.source] = Checksum.hex(checksum)
         record(.confirmed(source: duplicate.source, existing: duplicate.existing))

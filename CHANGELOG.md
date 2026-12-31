@@ -14,7 +14,8 @@ There are no releases yet.
 - `lightproof plan` previews an import into dated folders without writing anything
 - `--use-create-date` files film scans by CreateDate
 - `--roll` takes a JSON or CSV roll sheet, files scans in `Film/YYYY/date_stock_camera/` and
-  previews their metadata, which is not written yet
+  previews their metadata
+- `apply` writes the roll sheet into the verified copies, or into XMP sidecars for proprietary RAW
 - `lightproof apply` runs a previewed import: verified copies, nothing overwritten
 - `--move-sources` moves sources into a review folder after every copy is verified
 - Every step of a run is logged on the Mac before it is taken

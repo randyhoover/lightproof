@@ -31,7 +31,7 @@ public enum ExifToolError: Error, Equatable, CustomStringConvertible {
 }
 
 /// An ExifTool that has passed the checks for where it is and how old it is.
-public struct ExifTool: Sendable {
+public struct ExifTool: Equatable, Sendable {
     /// Older versions are affected by CVE-2026-3102.
     public static let minimumVersion = "13.50"
 

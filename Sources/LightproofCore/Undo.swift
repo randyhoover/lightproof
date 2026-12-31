@@ -121,7 +121,7 @@ public struct UndoPlan: Equatable, Sendable {
         if exists(copy.temporary) && !removed.contains(copy.temporary) {
             // The empty file that reserves the name on exFAT and FAT. It goes first, while the
             // temporary file still shows what it is.
-            if copy.checksum != nil && !copy.failed && !removed.contains(copy.destination)
+            if copy.current != nil && !copy.failed && !removed.contains(copy.destination)
                 && isEmptyFile(copy.destination)
             {
                 remove(copy.destination, checksum: nil)
@@ -130,7 +130,7 @@ public struct UndoPlan: Equatable, Sendable {
             return
         }
         // A temporary file that was set aside or removed never became the copy.
-        guard let checksum = copy.checksum, !copy.failed, !removed.contains(copy.temporary),
+        guard let checksum = copy.current, !copy.failed, !removed.contains(copy.temporary),
             !removed.contains(copy.destination)
         else { return }
 
@@ -142,9 +142,13 @@ public struct UndoPlan: Equatable, Sendable {
             kept.append(.init(path: copy.destination, reason: .changed))
             return
         }
-        let moved = moves.first { $0.from == copy.source }
+        // A new sidecar was not copied from anything.
+        guard let source = copy.source, let original = copy.checksum else {
+            return remove(copy.destination, checksum: checksum)
+        }
+        let moved = moves.first { $0.from == source }
         let hasSource =
-            matches(copy.source, checksum) || (moved.map { matches($0.to, checksum) } ?? false)
+            matches(source, original) || (moved.map { matches($0.to, original) } ?? false)
         remove(copy.destination, checksum: checksum, isOnlyCopy: !hasSource)
     }
 }
@@ -152,11 +156,17 @@ public struct UndoPlan: Equatable, Sendable {
 /// What a log says was done, and already undone.
 private struct History {
     struct Copy {
-        let source: String
+        /// Nil for a new sidecar.
+        let source: String?
         let temporary: String
         let destination: String
+        /// What the source and the copy shared.
         var checksum: String?
+        /// Set once metadata has been written into the copy.
+        var tagged: String?
         var failed = false
+
+        var current: String? { tagged ?? checksum }
     }
 
     struct Move {
@@ -183,6 +193,11 @@ private struct History {
                     Copy(source: source, temporary: temporary, destination: destination))
             case .verified(let temporary, let checksum):
                 if let index = copyIndex[temporary] { copies[index].checksum = checksum }
+            case .tagged(let temporary, let checksum):
+                if let index = copyIndex[temporary] { copies[index].tagged = checksum }
+            case .creatingSidecar(let temporary, let destination):
+                copyIndex[temporary] = copies.count
+                copies.append(Copy(source: nil, temporary: temporary, destination: destination))
             case .notCopied(let temporary):
                 if let index = copyIndex[temporary] { copies[index].failed = true }
             case .movingSource(let from, let to, let checksum):

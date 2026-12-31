@@ -19,6 +19,8 @@ These are the design rules for Lightproof. The software is still in development.
   that already has that name is left alone.
 - exFAT and FAT drives cannot do that last step at once. There, Lightproof first takes the name with
   an empty file, which fails if the name is in use, then puts the verified copy in its place.
+- For film scans, the roll sheet is written after a copy is verified and before it gets its final
+  name, so ExifTool only rewrites Lightproof's own temporary file. The new checksum is logged.
 - If a copy fails or you press Ctrl-C, the unfinished copy goes into `Lightproof Review` in the
   destination. After a crash or power cut, the next preview lists what was left.
 - With `--move-sources`, sources move only if every copy and check succeeded. They go into
