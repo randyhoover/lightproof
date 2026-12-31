@@ -15,6 +15,9 @@ enum Report {
             if copy.isUnreadable { line += "  [warning: ExifTool could not read it]" }
             return line
         }
+        lines += plan.sidecars.map {
+            "sidecar \(quoted($0.destination))  [new, taken \(time($0.taken))]"
+        }
         lines += plan.partials.map {
             "partial \(quoted($0.source)) -> \(quoted($0.destination))  [left by an earlier run]"
         }
@@ -41,7 +44,10 @@ enum Report {
             ("lab", roll.lab),
         ]
         return values.compactMap { name, value in value.map { "roll    \(name): \(quoted($0))" } }
-            + ["note    Metadata is not written yet. Apply only copies the files."]
+            + [
+                "note    Written to copies only, with keywords for stock and lab. A caption is "
+                    + "added where there is none."
+            ]
     }
 
     private static func time(_ date: CaptureDate) -> String {
@@ -55,6 +61,7 @@ enum Report {
         case .createdFolder(let path): "created \(quoted(path))"
         case .copied(let source, let destination, _):
             "copied  \(quoted(source)) -> \(quoted(destination))  [verified]"
+        case .wroteMetadata(let path, _): "tagged  \(quoted(path))"
         case .confirmed(let source, let existing):
             "same    \(quoted(source)) is identical to \(quoted(existing))"
         case .movedSource(let from, let to): "moved   \(quoted(from)) -> \(quoted(to))"
@@ -68,8 +75,10 @@ enum Report {
         var copied = 0
         var moved = 0
         var failed = 0
+        var tagged = 0
         for event in result.events {
             switch event {
+            case .wroteMetadata: tagged += 1
             case .copied: copied += 1
             case .movedSource: moved += 1
             case .failed: failed += 1
@@ -77,6 +86,7 @@ enum Report {
             }
         }
         var summary = "\(copied) of \(plan.copies.count) copied and verified, \(failed) failed."
+        if tagged > 0 { summary += " Metadata written to \(tagged) files." }
         if result.isStopped { summary += " Stopped before the end." }
         if moved > 0 {
             summary += " \(moved) of \(plan.moves.count) sources moved."
@@ -160,6 +170,7 @@ enum Report {
         case .noLongerIdentical: "it is no longer identical to the file that was to stand for it"
         case .interrupted: "interrupted"
         case .notLogged: "the log could not be written"
+        case .metadata(let message): "metadata was not written: \(quoted(message))"
         case .system(let code): String(cString: strerror(code))
         }
     }

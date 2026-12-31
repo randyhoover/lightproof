@@ -108,7 +108,7 @@ private func parse(csv: String) throws -> RollSheet {
         #expect(preview.contains("Film/2024/2024-05-06_Portra 400_Nikon F3/10.jpg\""))
         #expect(preview.contains("[taken 2024-05-06 12:00:01]"))
         #expect(preview.contains("roll    lens: \"50mm f/1.4\""))
-        #expect(preview.contains("Metadata is not written yet"))
+        #expect(preview.contains("Written to copies only"))
     }
 
     @Test func parsesTheRollOption() {

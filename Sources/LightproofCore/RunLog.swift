@@ -29,6 +29,9 @@ enum LogEntry: Codable, Equatable {
     case copying(source: String, temporary: String, destination: String)
     /// The temporary copy matches, and is about to be given its name.
     case verified(temporary: String, checksum: String)
+    /// The roll sheet was written into the temporary file, which now has this checksum.
+    case tagged(temporary: String, checksum: String)
+    case creatingSidecar(temporary: String, destination: String)
     case copied(temporary: String)
     case notCopied(temporary: String)
     case movingSource(from: String, to: String, checksum: String)

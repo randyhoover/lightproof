@@ -198,8 +198,8 @@ public struct RollSheet: Equatable, Sendable {
         try checkName(cameraModel, "camera_model")
         try checkName(stock, "stock")
 
-        guard let iso = Int(try required("iso")), (1...1_000_000).contains(iso) else {
-            throw .invalid(reason: "iso must be a whole number from 1 to 1000000")
+        guard let iso = Int(try required("iso")), (1...65535).contains(iso) else {
+            throw .invalid(reason: "iso must be a whole number from 1 to 65535")
         }
         self.iso = iso
 

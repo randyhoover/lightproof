@@ -30,8 +30,17 @@ public struct ImportPlan: Equatable, Sendable {
         public let isRenamed: Bool
         /// True if ExifTool could not read the source, which may then be damaged.
         public let isUnreadable: Bool
-        /// For a film scan, the capture date and time that keeps its frame in order.
+        /// Set if the roll sheet is written into the copy: the date and time that keeps its frame
+        /// in order.
         public let taken: CaptureDate?
+    }
+
+    /// A new XMP sidecar, which carries a roll sheet for a RAW file.
+    public struct Sidecar: Equatable, Sendable {
+        /// The source of the picture it is for.
+        public let picture: String
+        public let destination: String
+        public let taken: CaptureDate
     }
 
     /// A file that need not be copied, because an identical one is or will be at `existing`.
@@ -59,6 +68,7 @@ public struct ImportPlan: Equatable, Sendable {
 
     public internal(set) var newFolders: [String] = []
     public internal(set) var copies: [Copy] = []
+    public internal(set) var sidecars: [Sidecar] = []
     public internal(set) var duplicates: [Duplicate] = []
     public internal(set) var leftOut: [LeftOut] = []
     /// Sources to move once everything else has worked. Empty unless asked for.
@@ -73,6 +83,8 @@ public struct ImportPlan: Equatable, Sendable {
     public let destination: String
     /// Set for a film import.
     public internal(set) var roll: RollSheet?
+    /// Writes the metadata. Needed for a film import.
+    var tool: ExifTool?
     /// Every source file as it was when the plan was made.
     var sources: [String: FileStamp] = [:]
     /// The existing folder that the sources' review folder is made in.
@@ -95,16 +107,18 @@ public struct ImportPlan: Equatable, Sendable {
         }
         return make(
             scan: scan, source: trimmed(URL(filePath: source).path(percentEncoded: false)),
-            destination: destination, layout: layout, moveSources: moveSources, roll: roll)
+            destination: destination, layout: layout, moveSources: moveSources, roll: roll,
+            tool: tool)
     }
 
     /// `source` must be spelled as it is at the start of the scanned paths.
     static func make(
         scan: Scan, source: String, destination: String, layout: Layout, moveSources: Bool,
-        roll: RollSheet? = nil
+        roll: RollSheet? = nil, tool: ExifTool? = nil
     ) -> ImportPlan {
         var plan = Planner(destination: destination, layout: layout, roll: roll).plan(scan)
         plan.source = source
+        plan.tool = tool
         for file in scan.groups.flatMap(\.files) { plan.sources[file.path] = file.stamp }
 
         if moveSources, let review = Review.forSources(of: source, run: plan.run) {
@@ -274,6 +288,9 @@ struct Planner {
             var next = folder
             var copies: [ImportPlan.Copy] = []
             var duplicates: [ImportPlan.Duplicate] = []
+            var sidecars: [ImportPlan.Sidecar] = []
+            // Proprietary RAW is never rewritten. A DNG is not proprietary.
+            let raw = group.files.first { needsSidecar($0.path) }
             let suffix = number == 0 ? "" : "-\(number)"
 
             for (file, name) in zip(group.files, names) {
@@ -294,8 +311,16 @@ struct Planner {
                         .init(
                             source: file.path, destination: target, isRenamed: number > 0,
                             isUnreadable: file.isUnreadable,
-                            taken: file.kind == .sidecar ? nil : taken))
+                            taken: writes(file, inGroupWithRaw: raw != nil) ? taken : nil))
                 }
+            }
+
+            // Lightroom reads `IMG.xmp`. One already in the destination is left as it is.
+            let sidecar = base + suffix + ".xmp"
+            if let raw, let taken, next.entries[fold(sidecar)] == nil {
+                let target = path + "/" + sidecar
+                next.add(sidecar, Entry(contents: raw.path, path: target))
+                sidecars.append(.init(picture: raw.path, destination: target, taken: taken))
             }
 
             // Without an identical file, a base name in use belongs to some other picture, whose
@@ -304,14 +329,27 @@ struct Planner {
 
             folder = next
             folders[key] = folder
-            if !copies.isEmpty {
+            if !copies.isEmpty || !sidecars.isEmpty {
                 plan.newFolders += missing.filter { !plan.newFolders.contains($0) }
             }
             plan.copies += copies
             plan.duplicates += duplicates
+            plan.sidecars += sidecars
             return
         }
         leaveOut(.noFreeName)
+    }
+
+    private func needsSidecar(_ path: String) -> Bool {
+        let type = (path as NSString).pathExtension.lowercased()
+        return ScannedFile.Kind(fileExtension: type) == .raw && type != "dng"
+    }
+
+    /// Whether the roll sheet goes into the copy of this file.
+    private func writes(_ file: ScannedFile, inGroupWithRaw: Bool) -> Bool {
+        if file.kind == .sidecar { return inGroupWithRaw }
+        // Writing into a damaged picture would fail. It is copied as it is.
+        return !needsSidecar(file.path) && !file.isUnreadable
     }
 
     /// What is in a destination folder now. Nil if it cannot be listed.

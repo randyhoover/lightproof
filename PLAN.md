@@ -23,8 +23,8 @@ Tracked in the MVP milestone on GitHub.
 ## Safety rules in detail
 - **Sources:** import copies by default. Moving is an option: only after a copy is verified, the source
   file goes into a review folder on the same drive. Sources are never deleted, rewritten or renamed.
-- **Copy and verify:** copy to a temporary name, verify SHA-256, then give it the final name without
-  overwriting. Only then write metadata to the copy, and log its new checksum.
+- **Copy and verify:** copy to a temporary name, verify SHA-256, write any metadata
+  to that temporary copy and log its new checksum, then give it the final name without overwriting.
 - **Existing names:** an identical file (same SHA-256) is skipped. A different file with the same name
   is left alone and the new copy gets a numbered suffix, shown in the preview.
 - **Interrupted runs:** unverified partial copies are reported and moved to the review folder. Sources
