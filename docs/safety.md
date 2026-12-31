@@ -44,6 +44,13 @@ These are the design rules for Lightproof. The software is still in development.
   care with `--trash`, since emptying the Trash loses it.
 - Folders that a run created stay, as do unverified copies already set aside.
 
+## The Mac app
+- Apply works only after a preview, and carries out exactly that preview. Changing a folder, the
+  event or the move option discards it.
+- Undoing has its own preview, which shows where removed files will go.
+- Stop, or quitting during a run, ends it after the current step. An unfinished copy is set aside,
+  as with Ctrl-C.
+
 No tool replaces a backup. Keep one.
 
 [Home](index.md)

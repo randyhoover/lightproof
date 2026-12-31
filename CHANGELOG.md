@@ -21,6 +21,8 @@ There are no releases yet.
 - Every step of a run is logged on the Mac before it is taken
 - `lightproof undo` previews and undoes a run, also after a crash, using a review folder or the Trash
 - Mac app that previews an import from a source and destination folder, writing nothing
+- The app applies a previewed import with progress and per-file failures, can move sources, and
+  previews and undoes the last run using a review folder or the Trash
 
 ### Fixed
 - `.gitignore` could let private files be committed from `docs/images/`
