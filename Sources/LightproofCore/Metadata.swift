@@ -10,17 +10,19 @@ enum Metadata {
     /// Only reading options. `-G0` keeps EXIF, XMP and ExifTool's own errors apart.
     private static let options = [
         "-j", "-G0",
-        "-EXIF:DateTimeOriginal", "-XMP:DateTimeOriginal",
         "-EXIF:Make", "-XMP:Make",
         "-EXIF:Model", "-XMP:Model",
         "-ExifTool:Error", "-File:MIMEType",
     ]
 
-    static func read(into files: inout [ScannedFile], using tool: ExifTool) throws(ExifToolError) {
+    static func read(
+        into files: inout [ScannedFile], date: DateTag, using tool: ExifTool
+    ) throws(ExifToolError) {
+        let dateOptions = ["-EXIF:\(date.rawValue)", "-XMP:\(date.rawValue)"]
         for start in stride(from: 0, to: files.count, by: batch) {
             let range = start..<min(start + batch, files.count)
             let output = try tool.run(
-                options: options, files: files[range].map { URL(filePath: $0.path) })
+                options: options + dateOptions, files: files[range].map { URL(filePath: $0.path) })
 
             // ExifTool exits with an error if any one file fails, so go by what it returned.
             let json = try? JSONSerialization.jsonObject(with: output.standardOutput)
@@ -37,7 +39,7 @@ enum Metadata {
                     files[index].isUnreadable = true
                     continue
                 }
-                files[index].captureDate = value("DateTimeOriginal", in: tags)
+                files[index].captureDate = value(date.rawValue, in: tags)
                     .flatMap(CaptureDate.init(exif:))
                 files[index].camera = camera(
                     make: value("Make", in: tags), model: value("Model", in: tags))

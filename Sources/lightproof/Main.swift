@@ -11,12 +11,12 @@ struct Main {
             print(Command.helpText)
         case .version:
             print(Lightproof.version)
-        case .plan(let source, let destination, let template, let event):
+        case .plan(let source, let destination, let template, let event, let date):
             do {
                 let layout = try Layout(template: template, event: event)
                 let plan = try ImportPlan.make(
                     source: absolute(source), destination: absolute(destination), layout: layout,
-                    using: ExifTool.locate())
+                    date: date, using: ExifTool.locate())
                 for line in Report.lines(plan) { print(line) }
             } catch {
                 fail("\(error)", status: EXIT_FAILURE)

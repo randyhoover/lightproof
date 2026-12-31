@@ -55,12 +55,13 @@ public struct ImportPlan: Equatable, Sendable {
 
     /// Scans `source` and plans its import into `destination`. Both are absolute paths.
     public static func make(
-        source: String, destination: String, layout: Layout, using tool: ExifTool
+        source: String, destination: String, layout: Layout, date: DateTag = .original,
+        using tool: ExifTool
     ) throws -> ImportPlan {
         let destination = trimmed(destination)
         // Before the scan, which can take a while.
         try check(source: trimmed(source), destination: destination)
-        let scan = try Scan.folder(URL(filePath: source), using: tool)
+        let scan = try Scan.folder(URL(filePath: source), using: tool, date: date)
         return Planner(destination: destination, layout: layout).plan(scan)
     }
 

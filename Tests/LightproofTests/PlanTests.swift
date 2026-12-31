@@ -175,7 +175,13 @@ import Testing
         #expect(
             Command(arguments: ["plan", "a", "--event", "x", "b"])
                 == .plan(
-                    source: "a", destination: "b", layout: Layout.defaultTemplate, event: "x"))
+                    source: "a", destination: "b", layout: Layout.defaultTemplate, event: "x",
+                    date: .original))
+        #expect(
+            Command(arguments: ["plan", "--use-create-date", "a", "b"])
+                == .plan(
+                    source: "a", destination: "b", layout: Layout.defaultTemplate, event: nil,
+                    date: .created))
         #expect(Command(arguments: ["plan", "a", "b", "--apply"]) == .unknown("--apply"))
     }
 

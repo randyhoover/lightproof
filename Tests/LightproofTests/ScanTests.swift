@@ -209,6 +209,22 @@ struct ScanMetadataTests {
                 == [source.path + "/damaged.jpg"])
     }
 
+    @Test func readsTheCreateDateOnlyWhenAsked() throws {
+        let source = try Source()
+        try source.add("both.jpg", picture("public.jpeg"))
+        try source.add("original.jpg", picture("public.jpeg"))
+        try tag(
+            source, "both.jpg",
+            ["-EXIF:DateTimeOriginal=2001:01:01 10:00:00", "-EXIF:CreateDate=2024:05:06 07:08:09"])
+        try tag(source, "original.jpg", ["-EXIF:DateTimeOriginal=2001:01:01 10:00:00"])
+
+        let usual = try Scan.folder(source.url, using: tool)
+        let created = try Scan.folder(source.url, using: tool, date: .created)
+
+        #expect(usual.groups.map(\.captureDate?.year) == [2001, 2001])
+        #expect(created.groups.map(\.captureDate?.year) == [2024, nil])
+    }
+
     @Test func usesTheSidecarOnlyWhenThePictureHasNoDate() throws {
         let source = try Source()
         let sidecar = { (date: String) in

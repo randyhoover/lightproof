@@ -60,6 +60,13 @@ public enum ScanError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Which metadata date to take as the capture date.
+public enum DateTag: String, Sendable {
+    case original = "DateTimeOriginal"
+    /// For film scans. When the file was made, which for a scan is when it was scanned.
+    case created = "CreateDate"
+}
+
 /// What is in a source folder. Scanning only reads.
 public struct Scan: Equatable, Sendable {
     public let groups: [FileGroup]
@@ -67,9 +74,11 @@ public struct Scan: Equatable, Sendable {
 
     public var groupsWithoutDate: [FileGroup] { groups.filter { $0.captureDate == nil } }
 
-    public static func folder(_ folder: URL, using tool: ExifTool) throws -> Scan {
+    public static func folder(
+        _ folder: URL, using tool: ExifTool, date: DateTag = .original
+    ) throws -> Scan {
         var (files, skipped) = try walk(folder.path(percentEncoded: false))
-        try Metadata.read(into: &files, using: tool)
+        try Metadata.read(into: &files, date: date, using: tool)
         return Scan(groups: group(files), skipped: skipped)
     }
 

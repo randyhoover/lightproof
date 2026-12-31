@@ -6,7 +6,8 @@ import LightproofCore
 enum Command: Equatable {
     case help
     case version
-    case plan(source: String, destination: String, layout: String, event: String?)
+    case plan(
+        source: String, destination: String, layout: String, event: String?, date: DateTag)
     case unknown(String)
     case misused(String)
 
@@ -31,6 +32,7 @@ enum Command: Equatable {
     private static func parsePlan(_ arguments: [String]) -> Command {
         var folders: [String] = []
         var options: [String: String] = [:]
+        var date = DateTag.original
         var rest = arguments[...]
         while let argument = rest.popFirst() {
             if argument == "--event" || argument == "--layout" {
@@ -38,6 +40,8 @@ enum Command: Equatable {
                     return .misused("\(argument) needs one value")
                 }
                 options[argument] = value
+            } else if argument == "--use-create-date" {
+                date = .created
             } else if argument.hasPrefix("-") {
                 return .unknown(argument)
             } else {
@@ -49,13 +53,15 @@ enum Command: Equatable {
         }
         return .plan(
             source: folders[0], destination: folders[1],
-            layout: options["--layout"] ?? Layout.defaultTemplate, event: options["--event"])
+            layout: options["--layout"] ?? Layout.defaultTemplate, event: options["--event"],
+            date: date)
     }
 
     static let helpText = """
         Sort photos, tag film scans and organize Lightroom Classic.
 
         Usage: lightproof plan <source> <destination> [--event <name>] [--layout <template>]
+                        [--use-create-date]
                lightproof [option]
 
         Commands:
@@ -65,6 +71,7 @@ enum Command: Equatable {
           --event <name>        Event name for the folder layout.
           --layout <template>   Folders below the destination. Default: \(Layout.defaultTemplate)
                                 Also: {month}, {day}.
+          --use-create-date     File by CreateDate, not DateTimeOriginal. For film scans.
           -h, --help            Show this help.
           --version             Show the version.
         """
