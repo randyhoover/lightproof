@@ -180,7 +180,7 @@ struct Planner {
             let suffix = number == 0 ? "" : "-\(number)"
 
             for (file, name) in zip(group.files, names) {
-                let newName = base + suffix + name.dropFirst(base.count)
+                let newName = base + suffix + String(name.dropFirst(base.count))
                 guard newName.utf8.count <= Layout.longestName else {
                     return leaveOut(.nameTooLong)
                 }
