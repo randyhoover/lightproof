@@ -174,15 +174,14 @@ import Testing
     @Test func parsesPlan() {
         #expect(
             Command(arguments: ["plan", "a", "--event", "x", "b"])
-                == .plan(
-                    source: "a", destination: "b", layout: Layout.defaultTemplate, event: "x",
-                    date: .original))
+                == .plan(.init(source: "a", destination: "b", event: "x")))
         #expect(
             Command(arguments: ["plan", "--use-create-date", "a", "b"])
-                == .plan(
-                    source: "a", destination: "b", layout: Layout.defaultTemplate, event: nil,
-                    date: .created))
-        #expect(Command(arguments: ["plan", "a", "b", "--apply"]) == .unknown("--apply"))
+                == .plan(.init(source: "a", destination: "b", date: .created)))
+        #expect(
+            Command(arguments: ["apply", "a", "b", "--move-sources"])
+                == .apply(.init(source: "a", destination: "b", moveSources: true)))
+        #expect(Command(arguments: ["plan", "a", "b", "--yes"]) == .unknown("--yes"))
     }
 
     @Test(arguments: [["plan"], ["plan", "a"], ["plan", "a", "b", "--event"], ["plan", "a", ""]])

@@ -10,6 +10,8 @@ enum Checksum {
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
+        // Read from the drive where possible, so that verifying a copy means something.
+        _ = fcntl(descriptor, F_NOCACHE, 1)
         var status = stat()
         guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
             return nil

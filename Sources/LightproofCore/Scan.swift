@@ -23,11 +23,32 @@ public struct ScannedFile: Equatable, Sendable {
 
     public let path: String
     public let kind: Kind
+    /// How the file was on disk when it was listed.
+    var stamp: FileStamp?
     /// Nil if the file has no usable date. It is never taken from the file system.
     public internal(set) var captureDate: CaptureDate?
     public internal(set) var camera: String?
     /// True if ExifTool could not read the file, which may then be damaged.
     public internal(set) var isUnreadable = false
+}
+
+/// What tells whether a file has been replaced or rewritten.
+struct FileStamp: Equatable, Sendable {
+    let device: Int32
+    let inode: UInt64
+    let size: Int64
+    let seconds: Int
+    let nanoseconds: Int
+
+    init(_ status: stat) {
+        device = status.st_dev
+        inode = status.st_ino
+        size = status.st_size
+        seconds = status.st_mtimespec.tv_sec
+        nanoseconds = status.st_mtimespec.tv_nsec
+    }
+
+    var modified: timespec { timespec(tv_sec: seconds, tv_nsec: nanoseconds) }
 }
 
 /// Files that belong together: the same folder and base name.
@@ -43,6 +64,8 @@ public struct FileGroup: Equatable, Sendable {
 public struct SkippedItem: Equatable, Sendable {
     public enum Reason: Equatable, Sendable {
         case symlink, hidden, unsupported, notAFile, unreadable, badName
+        /// Files set aside by an earlier run.
+        case review
     }
 
     public let path: String
@@ -117,6 +140,8 @@ public struct Scan: Equatable, Sendable {
                     skip(.symlink)
                 } else if shown.hasPrefix(".") {
                     skip(.hidden)
+                } else if type == S_IFDIR && shown.lowercased() == Review.folderName.lowercased() {
+                    skip(.review)
                 } else if type == S_IFDIR {
                     if let inside = self.names(in: path) {
                         pending.append((path, inside))
@@ -128,7 +153,7 @@ public struct Scan: Equatable, Sendable {
                 } else if let kind = ScannedFile.Kind(
                     fileExtension: (shown as NSString).pathExtension)
                 {
-                    files.append(ScannedFile(path: path, kind: kind))
+                    files.append(ScannedFile(path: path, kind: kind, stamp: FileStamp(status)))
                 } else {
                     skip(.unsupported)
                 }
